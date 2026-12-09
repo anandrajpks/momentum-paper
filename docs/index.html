@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Momentum Paper Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{
+  --bg:#f6f7f9; --card:#ffffff; --text:#1b2230; --muted:#667085; --line:#e3e6ec;
+  --gain:#157f4a; --loss:#c23a2b; --gain-bg:#dff3e7; --loss-bg:#f9e0dc; --accent:#2457c5; --warn:#b26a00; --warn-bg:#fdf0d5;
+  --neutral:#d9dde5; --tile-text:#fff;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#10141b; --card:#171c25; --text:#e8ebf0; --muted:#98a2b3; --line:#2a3140;
+    --gain:#4cc38a; --loss:#ff7b6b; --gain-bg:#16352a; --loss-bg:#3d2320; --accent:#7ba4ff; --warn:#f0b04a; --warn-bg:#3a2d12; --neutral:#2b3342;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#10141b; --card:#171c25; --text:#e8ebf0; --muted:#98a2b3; --line:#2a3140;
+  --gain:#4cc38a; --loss:#ff7b6b; --gain-bg:#16352a; --loss-bg:#3d2320; --accent:#7ba4ff; --warn:#f0b04a; --warn-bg:#3a2d12; --neutral:#2b3342;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:16px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-bottom:14px}
+h1{font-size:19px;margin:0;font-weight:650;letter-spacing:-.01em}
+.sub{color:var(--muted);font-size:12.5px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto;align-items:center}
+.chip{padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:var(--neutral);color:var(--text)}
+.chip.on{background:var(--gain-bg);color:var(--gain)} .chip.off,.chip.bad{background:var(--loss-bg);color:var(--loss)} .chip.warn{background:var(--warn-bg);color:var(--warn)}
+button{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:5px 11px;cursor:pointer}
+button:hover{border-color:var(--accent)} button.sel{background:var(--accent);border-color:var(--accent);color:#fff}
+.seg{display:inline-flex;gap:0} .seg button{border-radius:0;margin-left:-1px} .seg button:first-child{border-radius:8px 0 0 8px;margin-left:0} .seg button:last-child{border-radius:0 8px 8px 0}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.kpi .l{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.kpi .v{font-size:22px;font-weight:650;margin-top:2px;font-variant-numeric:tabular-nums}
+.kpi .d{font-size:13px;font-variant-numeric:tabular-nums}
+.gain{color:var(--gain)} .loss{color:var(--loss)} .flat{color:var(--muted)}
+.grid2{display:grid;grid-template-columns:1.5fr 1fr;gap:12px;margin-bottom:12px}
+@media(max-width:860px){.grid2{grid-template-columns:1fr}}
+.card h2{font-size:14px;margin:0 0 10px;font-weight:650;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.card h2 .seg{margin-left:auto}
+.chartbox{position:relative;height:260px} .chartbox.sm{height:150px}
+#map{position:relative;width:100%;height:330px;border-radius:8px;overflow:hidden;background:var(--bg)}
+.tile{position:absolute;padding:6px 7px;color:var(--tile-text);overflow:hidden;border:1.5px solid var(--card);border-radius:4px;display:flex;flex-direction:column;justify-content:flex-start;font-variant-numeric:tabular-nums}
+.tile b{font-size:13px} .tile span{font-size:12px;opacity:.95}
+.legend{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;margin-top:8px}
+.ramp{height:8px;width:150px;border-radius:4px;background:linear-gradient(90deg,var(--loss),var(--neutral),var(--gain))}
+.tblwrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--muted);font-weight:600;font-size:12px;cursor:default}
+th:first-child,td:first-child,td.l,th.l{text-align:left}
+td.reason{white-space:normal;text-align:left;min-width:260px;max-width:520px;color:var(--muted);font-size:12.5px}
+tr.click{cursor:pointer} tr.click:hover td{background:var(--bg)}
+tr.why td{white-space:normal;text-align:left;background:var(--bg);color:var(--muted);font-size:12.5px}
+.tag{display:inline-block;padding:1px 8px;border-radius:6px;font-size:11.5px;font-weight:700}
+.tag.BUY{background:var(--gain-bg);color:var(--gain)} .tag.SELL{background:var(--loss-bg);color:var(--loss)} .tag.CORP_ACTION,.tag.ORDER_FAILED{background:var(--warn-bg);color:var(--warn)}
+.row{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)} .row:last-child{border:0}
+.row .t{color:var(--muted);font-size:12px;min-width:84px}
+.lvl{padding:2px 8px;border-radius:6px;font-size:11.5px;font-weight:700}
+.lvl.ok{background:var(--gain-bg);color:var(--gain)} .lvl.REVIEW,.lvl.WARNING,.lvl.NOTE{background:var(--warn-bg);color:var(--warn)} .lvl.STOP,.lvl.STOP-RETIRE{background:var(--loss-bg);color:var(--loss)}
+.muted{color:var(--muted)} .banner{background:var(--loss-bg);color:var(--loss);padding:10px 14px;border-radius:10px;margin-bottom:12px;font-weight:600}
+.err{padding:30px;text-align:center;color:var(--muted)}
+footer{color:var(--muted);font-size:12px;margin:18px 0 8px}
+.sec{margin-bottom:12px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="err" id="loading">Loading dashboard data…</div></div>
+
+<script>
+"use strict";
+let DATA = null, charts = {}, view = "D", mapPeriod = "day", tradeFilter = "ALL";
+
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const inr = (x, d = 0) => x == null ? "–" : "₹" + Number(x).toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
+const sgn = x => x > 0.0049 ? "gain" : x < -0.0049 ? "loss" : "flat";
+const pct = (x, d = 2) => x == null ? "–" : (x > 0 ? "+" : "") + Number(x).toFixed(d) + "%";
+const money = (x, d = 0) => x == null ? "–" : (x > 0 ? "+" : x < 0 ? "−" : "") + inr(Math.abs(x), d);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+function load() {
+  const ok = txt => { try { DATA = JSON.parse(txt); render(); } catch (e) { fail("The data file could not be read: " + e.message); } };
+  if (typeof google !== "undefined" && google.script && google.script.run) {
+    google.script.run.withSuccessHandler(ok).withFailureHandler(e => fail(e.message || e)).getData();
+  } else {   // opened as a plain file or from another host: read dashboard.json next to the page
+    fetch("dashboard.json?t=" + Date.now()).then(r => r.text()).then(ok).catch(e => fail("dashboard.json not found: " + e));
+  }
+}
+function fail(msg) { $("#app").innerHTML = `<div class="err"><b>Could not load the dashboard</b><br>${esc(msg)}</div>`; }
+
+// ---- sampling for the Daily / Weekly / Monthly views ----
+function sample(series, mode) {
+  if (mode === "D") return series;
+  const keyOf = d => { const t = new Date(d + "T00:00:00Z");
+    if (mode === "M") return d.slice(0, 7);
+    const day = (t.getUTCDay() + 6) % 7; const mon = new Date(t - day * 864e5); return mon.toISOString().slice(0, 10); };
+  const out = []; let lastKey = null;
+  for (const r of series) { const k = keyOf(r.date); if (k === lastKey) out[out.length - 1] = r; else { out.push(r); lastKey = k; } }
+  return out;
+}
+
+function render() {
+  const d = DATA, m = d.meta, k = d.kpi;
+  const lvl = d.levels.current;
+  const kp = (label, o, big) => `<div class="card kpi"><div class="l">${label}</div><div class="v ${big ? "" : sgn(o.abs)}">${big ? inr(o.abs, 0) : money(o.abs)}</div>
+    <div class="d ${sgn(o.pct)}">${pct(o.pct)}</div></div>`;
+  $("#app").innerHTML = `
+  <header>
+    <div><h1>Momentum paper portfolio</h1>
+    <div class="sub">As of ${esc(m.asof)} close · started ${esc(m.started)} · fills at next ${esc(m.fill_rule)} · refreshed ${esc(m.generated_at)}</div></div>
+    <div class="chips">
+      <span class="chip ${m.gate_on ? "on" : "off"}">Market gate ${m.gate_on ? "ON" : "OFF"}</span>
+      ${m.stopped ? '<span class="chip bad">STOPPED</span>' : ""}
+      <span class="chip ${lvl ? (lvl.startsWith("STOP") ? "bad" : "warn") : "on"}">${lvl ? "Level: " + esc(lvl) : "No fall level hit"}</span>
+      <button id="reload">Refresh</button>
+    </div>
+  </header>
+  ${m.stopped ? '<div class="banner">STOP level crossed: no buy orders are being made and the money is in the liquid fund. Restart only under the restart rule: gate ON and your written review. After the -40% hard stop, wait at least 6 months.</div>' : ""}
+  <div class="kpis">
+    <div class="card kpi"><div class="l">Paper value</div><div class="v">${inr(d.series.at(-1).value, 0)}</div><div class="d muted">cash ${inr(m.cash, 0)} · ${m.n_holdings} stocks</div></div>
+    ${kp("Today", k.day)}${kp("This week", k.week)}${kp("This month", k.month)}${kp("Since start", k.since_start)}
+    <div class="card kpi"><div class="l">Below peak</div><div class="v ${sgn(d.levels.drawdown_pct)}">${pct(d.levels.drawdown_pct)}</div><div class="d muted">peak ${inr(Math.max(...d.series.map(r => r.value)), 0)}</div></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card"><h2>Portfolio value
+      <span class="seg" id="viewseg"><button data-v="D">Daily</button><button data-v="W">Weekly</button><button data-v="M">Monthly</button></span></h2>
+      <div class="chartbox"><canvas id="cValue"></canvas></div>
+      <h2 style="margin-top:14px" id="pnlTitle">Gain / loss</h2>
+      <div class="chartbox sm"><canvas id="cPnl"></canvas></div>
+    </div>
+    <div class="card"><h2>Portfolio map
+      <span class="seg" id="mapseg"><button data-p="day">Day</button><button data-p="week">Week</button><button data-p="month">Month</button><button data-p="total">Since buy</button></span></h2>
+      <div id="map"></div>
+      <div class="legend"><span>Loss</span><span class="ramp"></span><span>Gain</span><span style="margin-left:auto">tile size = position value</span></div>
+    </div>
+  </div>
+
+  <div class="card sec"><h2>Holdings <span class="muted" style="font-weight:400">tap a row for why it was bought</span></h2>
+    <div class="tblwrap"><table id="tHold"></table></div></div>
+
+  <div class="card sec"><h2>Orders waiting for the next close</h2><div id="pending"></div></div>
+
+  <div class="card sec"><h2>Buy and sell log with reasons
+      <span class="seg" id="tfseg"><button data-t="ALL">All</button><button data-t="BUY">Buys</button><button data-t="SELL">Sells</button></span></h2>
+    <div class="tblwrap"><table id="tTrades"></table></div></div>
+
+  <div class="grid2">
+    <div class="card"><h2>Drawdown from peak</h2><div class="chartbox sm"><canvas id="cDD"></canvas></div>
+      <div id="levels" style="margin-top:10px"></div></div>
+    <div class="card"><h2>Triggers and alerts</h2><div id="trig"></div><div id="alerts" style="margin-top:8px"></div></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card"><h2>Signals (week and month ends)</h2><div id="signals"></div></div>
+    <div class="card"><h2>Paper vs backtest model</h2><div class="tblwrap"><table id="tCmp"></table></div>
+      <div class="muted" style="margin-top:8px;font-size:12.5px">Each row adds one real-world difference. Costs so far: charges ${inr(m.charges_total, 2)}, slippage ${inr(m.slippage_total, 2)} over ${m.n_fills} fills.</div>
+      <div class="muted" style="margin-top:6px;font-size:12.5px">${esc(m.live_status)}</div></div>
+  </div>
+  <footer>Paper trading record. No orders are placed and no broker is connected. Prices are Yahoo Finance end-of-day data. Not investment advice.</footer>`;
+
+  $("#reload").onclick = () => { $("#app").innerHTML = '<div class="err">Loading…</div>'; load(); };
+  for (const [id, attr, setter] of [["#viewseg", "v", v => view = v], ["#mapseg", "p", p => mapPeriod = p], ["#tfseg", "t", t => tradeFilter = t]])
+    $(id).querySelectorAll("button").forEach(b => b.onclick = () => { setter(b.dataset[attr]); paint(); });
+  paint();
+  window.onresize = () => drawMap();
+}
+
+function paint() {
+  const d = DATA;
+  document.querySelectorAll("#viewseg button").forEach(b => b.classList.toggle("sel", b.dataset.v === view));
+  document.querySelectorAll("#mapseg button").forEach(b => b.classList.toggle("sel", b.dataset.p === mapPeriod));
+  document.querySelectorAll("#tfseg button").forEach(b => b.classList.toggle("sel", b.dataset.t === tradeFilter));
+  drawValue(); drawMap(); drawHold(); drawPending(); drawTrades(); drawDD(); drawSide(); drawCmp();
+}
+
+function mkChart(id, cfg) { if (charts[id]) charts[id].destroy(); charts[id] = new Chart($("#" + id), cfg); }
+const axisOpts = () => ({ ticks: { color: css("--muted"), maxTicksLimit: window.innerWidth < 600 ? 4 : 7, maxRotation: 0 }, grid: { color: css("--line") } });
+
+function drawValue() {
+  const d = DATA, s = sample(d.series, view), labels = s.map(r => r.date);
+  const modelMap = Object.fromEntries((d.model || []).map(r => [r.date, r.value]));
+  const ds = [{ label: "Paper", data: s.map(r => r.value), borderColor: css("--accent"), backgroundColor: css("--accent") + "22", fill: true, tension: .15, pointRadius: s.length < 40 ? 3 : 0, borderWidth: 2 }];
+  if (d.model && d.model.length) ds.push({ label: "Backtest model", data: s.map(r => modelMap[r.date] ?? null), borderColor: css("--muted"), borderDash: [5, 4], pointRadius: 0, borderWidth: 1.4, fill: false });
+  mkChart("cValue", { type: "line", data: { labels, datasets: ds }, options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+    plugins: { legend: { labels: { color: css("--muted"), boxWidth: 14 } }, tooltip: { callbacks: { label: c => c.dataset.label + ": " + inr(c.parsed.y, 0) } } },
+    scales: { x: axisOpts(), y: { ...axisOpts(), ticks: { color: css("--muted"), callback: v => inr(v) } } } } });
+  // gain / loss per period
+  const base = d.meta.account, vals = s.map(r => r.value);
+  const pnl = vals.map((v, i) => v - (i ? vals[i - 1] : (view === "D" ? v : base)));
+  if (view !== "D") pnl[0] = vals[0] - base;
+  const shown = view === "D" ? Math.min(60, pnl.length) : pnl.length;
+  $("#pnlTitle").textContent = { D: "Gain / loss per day", W: "Gain / loss per week", M: "Gain / loss per month" }[view];
+  mkChart("cPnl", { type: "bar", data: { labels: labels.slice(-shown), datasets: [{ data: pnl.slice(-shown), backgroundColor: pnl.slice(-shown).map(x => x >= 0 ? css("--gain") : css("--loss")), borderRadius: 2 }] },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => money(c.parsed.y, 0) } } },
+      scales: { x: axisOpts(), y: { ...axisOpts(), ticks: { color: css("--muted"), callback: v => inr(v) } } } } });
+}
+
+// ---- portfolio map (treemap): size = value, colour = gain or loss for the chosen period ----
+function squarify(items, x, y, w, h) {
+  const total = items.reduce((a, b) => a + b.v, 0) || 1, out = [];
+  items.forEach(i => i.a = i.v / total * w * h);
+  let rest = items.slice(), X = x, Y = y, W = w, H = h;
+  const worst = (row, s) => { const sum = row.reduce((a, b) => a + b.a, 0), mx = Math.max(...row.map(r => r.a)), mn = Math.min(...row.map(r => r.a));
+    return Math.max(s * s * mx / (sum * sum), sum * sum / (s * s * mn)); };
+  while (rest.length) {
+    const s = Math.min(W, H); const row = [rest[0]]; let i = 1;
+    while (i < rest.length && worst(row.concat(rest[i]), s) <= worst(row, s)) row.push(rest[i++]);
+    const sum = row.reduce((a, b) => a + b.a, 0);
+    if (W >= H) { const rw = sum / H; let cy = Y; row.forEach(r => { const rh = r.a / rw; out.push({ ...r, x: X, y: cy, w: rw, h: rh }); cy += rh; }); X += rw; W -= rw; }
+    else { const rh = sum / W; let cx = X; row.forEach(r => { const rw = r.a / rh; out.push({ ...r, x: cx, y: Y, w: rw, h: rh }); cx += rw; }); Y += rh; H -= rh; }
+    rest = rest.slice(row.length);
+  }
+  return out;
+}
+function tileColor(p, scale) {
+  if (p == null) return css("--neutral");
+  const t = Math.min(1, Math.abs(p) / scale), base = css(p >= 0 ? "--gain" : "--loss");
+  return `color-mix(in srgb, ${base} ${Math.round(28 + 62 * t)}%, ${css("--card")})`;
+}
+function drawMap() {
+  const box = $("#map"); if (!box) return;
+  const hs = DATA.holdings, key = mapPeriod, pk = key + "_pct", ak = key + "_pnl";
+  const items = hs.map(h => ({ v: h.value, sym: h.symbol, p: h[pk], a: 0, pnl: h[ak], sector: h.sector }));
+  if (DATA.meta.cash > 1) items.push({ v: DATA.meta.cash, sym: "Liquid fund", p: null, pnl: null, cash: true });
+  items.sort((a, b) => b.v - a.v);
+  const W = box.clientWidth, H = box.clientHeight;
+  if (!items.length) { box.innerHTML = '<div class="err">No holdings: all money is in the liquid fund</div>'; return; }
+  const scale = Math.max(2, ...hs.map(h => Math.abs(h[pk] || 0)));
+  box.innerHTML = squarify(items, 0, 0, W, H).map(t => `<div class="tile" title="${esc(t.sym)}  ${t.cash ? inr(t.v) : pct(t.p) + " · " + money(t.pnl) + " · value " + inr(t.v)}"
+    style="left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;background:${t.cash ? css("--neutral") : tileColor(t.p, scale)};${t.cash ? "color:var(--text)" : ""}">
+    <b>${esc(t.sym)}</b>${t.w > 60 && t.h > 40 ? `<span>${t.cash ? inr(t.v) : pct(t.p)}</span>` : ""}${t.w > 80 && t.h > 62 && !t.cash ? `<span>${money(t.pnl)}</span>` : ""}</div>`).join("");
+}
+
+function drawHold() {
+  const hs = DATA.holdings, cell = (p, a) => `<td class="${sgn(a)}">${money(a)}<br><small>${pct(p)}</small></td>`;
+  $("#tHold").innerHTML = `<thead><tr><th>Stock</th><th>Qty</th><th>Avg cost</th><th>Last</th><th>Value</th><th>Weight</th><th>Today</th><th>Week</th><th>Month</th><th>Since buy</th></tr></thead><tbody>` +
+    (hs.length ? hs.map((h, i) => `<tr class="click" data-i="${i}"><td><b>${esc(h.symbol)}</b><br><small class="muted">${esc(h.sector)}</small></td><td>${h.qty}</td><td>${inr(h.avg_cost, 2)}</td><td>${inr(h.last, 2)}</td><td>${inr(h.value)}</td><td>${h.weight.toFixed(1)}%</td>
+      ${cell(h.day_pct, h.day_pnl)}${cell(h.week_pct, h.week_pnl)}${cell(h.month_pct, h.month_pnl)}${cell(h.total_pct, h.total_pnl)}</tr>
+      <tr class="why" id="why${i}" hidden><td colspan="10"><b>Why bought (${esc(h.first_buy)}):</b> ${esc(h.reason) || "–"}</td></tr>`).join("") : `<tr><td colspan="10" class="muted">No holdings: all money is in the liquid fund.</td></tr>`) + "</tbody>";
+  $("#tHold").querySelectorAll("tr.click").forEach(r => r.onclick = () => { const w = $("#why" + r.dataset.i); w.hidden = !w.hidden; });
+}
+
+function drawPending() {
+  const p = DATA.pending;
+  $("#pending").innerHTML = p.length ? `<div class="muted" style="margin-bottom:6px">Made from the signal of ${esc(p[0].signal_date)}; filled at the close of the next trading day.</div>` +
+    p.map(o => `<div class="row"><span class="tag ${o.side}">${o.side}</span><div><b>${o.qty} × ${esc(o.symbol)}</b> <span class="muted">(signal close ${inr(o.signal_close, 2)})</span><br><span class="muted">${esc(o.reason)}</span></div></div>`).join("")
+    : '<div class="muted">None. The next orders appear on the last trading day of the week or month.</div>';
+}
+
+function drawTrades() {
+  const t = DATA.trades.filter(x => tradeFilter === "ALL" || x.side === tradeFilter);
+  $("#tTrades").innerHTML = `<thead><tr><th>Date</th><th></th><th class="l">Stock</th><th>Qty</th><th>Price</th><th>Amount</th><th>Charges</th><th>Realised P&amp;L</th><th class="l">Reason</th></tr></thead><tbody>` +
+    (t.length ? t.map(x => `<tr><td>${esc(x.date)}</td><td><span class="tag ${x.type === "FILL" ? x.side : x.type}">${x.type === "FILL" ? x.side : x.type.replace("_", " ")}</span></td><td class="l"><b>${esc(x.symbol)}</b></td><td>${x.qty}</td><td>${inr(x.price, 2)}</td><td>${inr(x.gross, 0)}</td><td>${inr(x.charges, 2)}</td>
+      <td class="${sgn(x.realised_pnl || 0)}">${x.realised_pnl == null ? "–" : money(x.realised_pnl) + (x.realised_pct == null ? "" : " (" + pct(x.realised_pct, 1) + ")")}</td><td class="reason">${x.rank ? "<b>Rank " + x.rank + ".</b> " : ""}${esc(x.reason)}</td></tr>`).join("")
+      : '<tr><td colspan="9" class="muted">No trades yet.</td></tr>') + "</tbody>";
+}
+
+function drawDD() {
+  const s = sample(DATA.series, view), labels = s.map(r => r.date);
+  const lines = DATA.levels.config.map(l => ({ label: l.name + " " + l.level + "%", data: labels.map(() => l.level), borderColor: css("--muted"), borderDash: [3, 4], pointRadius: 0, borderWidth: 1, fill: false }));
+  mkChart("cDD", { type: "line", data: { labels, datasets: [{ label: "Below peak %", data: s.map(r => r.dd), borderColor: css("--loss"), backgroundColor: css("--loss") + "33", fill: true, pointRadius: 0, borderWidth: 1.6 }, ...lines] },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: axisOpts(), y: { ...axisOpts(), suggestedMin: -45, max: 0, ticks: { color: css("--muted"), callback: v => v + "%" } } } } });
+  $("#levels").innerHTML = DATA.levels.config.map(l => { const hit = DATA.levels.hit[l.name]; return `<div class="row"><span class="lvl ${hit ? l.name : "ok"}">${esc(l.name)} ${l.level}%</span><div class="muted">${esc(l.action)}${hit ? ` <b>Crossed on ${esc(hit)}.</b>` : ""}</div></div>`; }).join("");
+}
+
+function drawSide() {
+  $("#trig").innerHTML = DATA.triggers.map(t => `<div class="row"><span class="lvl ${t.status === "ok" ? "ok" : "REVIEW"}">${t.status === "ok" ? "OK" : "REVIEW"}</span><div><b>${esc(t.name)}</b><br><span class="muted">${esc(t.detail)}</span></div></div>`).join("");
+  $("#alerts").innerHTML = DATA.alerts.length ? "<div class='muted' style='margin:6px 0'>Latest alerts</div>" + DATA.alerts.slice(0, 8).map(a => `<div class="row"><span class="t">${esc(a.date)}</span><div><span class="lvl ${["STOP", "STOP-RETIRE"].includes(a.level) ? "STOP" : "REVIEW"}">${esc(a.kind)}</span> <span class="muted">${esc(a.text)}</span></div></div>`).join("") : "";
+  $("#signals").innerHTML = DATA.signals.length ? DATA.signals.map(s => `<div class="row"><span class="t">${esc(s.date)}<br>${esc(s.kind)} end</span><div>
+    Gate ${s.gate > 0 ? "ON" : "OFF"} · stocks ${Math.round(s.exposure * 100)}%${s.vol_scale != null && s.gate > 0 ? " · vol scale " + s.vol_scale.toFixed(2) : ""} · ${s.acted ? (s.orders.length ? esc(s.orders.join(", ")) : "acted, no whole-share orders") : "no change"}${s.late ? ' <span class="chip warn">late</span>' : ""}
+    ${Object.keys(s.skipped || {}).length ? `<br><span class="muted">Skipped: ${esc(Object.entries(s.skipped).map(([k, v]) => k + " (" + v + ")").join("; "))}</span>` : ""}</div></div>`).join("") : '<div class="muted">No signals yet.</div>';
+}
+
+function drawCmp() {
+  const c = DATA.comparison;
+  $("#tCmp").innerHTML = c ? `<thead><tr><th class="l">Step</th><th>Value</th><th>Return</th><th>Change</th></tr></thead><tbody>` +
+    c.map(r => `<tr><td class="l" style="white-space:normal">${esc(r.step)}</td><td>${inr(r["value Rs"], 0)}</td><td class="${sgn(r["return %"])}">${pct(r["return %"])}</td><td class="${sgn(r["change vs row above Rs"] || 0)}">${r["change vs row above Rs"] == null ? "–" : money(r["change vs row above Rs"])}</td></tr>`).join("") + "</tbody>"
+    : '<tbody><tr><td class="muted">Available after about 30 trading days of history.</td></tr></tbody>';
+}
+
+load();
+setInterval(() => { if (!document.hidden) load(); }, 15 * 60 * 1000);
+</script>
+</body>
+</html>
