@@ -1,0 +1,76 @@
+name: Daily paper run
+
+on:
+  schedule:
+    - cron: "0 13 * * 1-5"      # 18:30 IST, Monday to Friday
+    - cron: "30 15 * * 1-5"     # 21:00 IST, a second try in case Yahoo was late (it changes nothing if the first run worked)
+  workflow_dispatch:            # the "Run workflow" button
+    inputs:
+      mode:
+        description: "run = normal day. report = reprint only. resume = restart after a STOP. selftest = tests on synthetic data"
+        type: choice
+        options: [run, report, resume, selftest]
+        default: run
+      resume_reason:
+        description: "Only for resume: why the stop happened and that it was not a data or execution fault"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: paper-run
+  cancel-in-progress: false
+
+jobs:
+  paper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install packages
+        run: pip install -r requirements.txt
+
+      - name: Restore the price cache
+        uses: actions/cache@v4
+        with:
+          path: cache
+          key: paper-cache-${{ github.run_id }}
+          restore-keys: paper-cache-
+
+      - name: Run the paper tool
+        env:
+          PAPER_MODE: ${{ inputs.mode || 'run' }}
+          PAPER_FOLDER: data
+          PAPER_CACHE_DIR: cache
+          PAPER_RESUME_REASON: ${{ inputs.resume_reason }}
+          MPLBACKEND: Agg
+          PYTHONUNBUFFERED: "1"
+        run: python momentum_paper_tool.py
+
+      - name: Publish the dashboard data
+        if: ${{ (inputs.mode || 'run') != 'selftest' }}
+        run: |
+          mkdir -p docs
+          if [ -f data/dashboard.json ]; then cp data/dashboard.json docs/dashboard.json; fi
+
+      - name: Save the results in the repository
+        if: ${{ (inputs.mode || 'run') != 'selftest' }}
+        run: |
+          git config user.name "paper-bot"
+          git config user.email "paper-bot@users.noreply.github.com"
+          git add data docs
+          if git diff --cached --quiet; then
+            echo "Nothing new to save."
+          else
+            git commit -m "Paper run $(TZ=Asia/Kolkata date +%F)"
+            git pull --rebase
+            git push
+          fi
