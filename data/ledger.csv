@@ -1,0 +1,3 @@
+date,run_id,type,symbol,side,qty,ref_price,fill_price,gross,charges,stt,exch,sebi,stamp,gst,dp,ipft,slippage_rs,signal_date,signal_close,vs_signal_pct,realised_pnl,cash_delta,cash_after,rank,gate,vol_scale,note
+2026-12-09,20261209-135455,INIT,,,0.0,,,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,,,,,0.0,50000.0,,,,"paper account Rs 50,000, fill rule 'close', slippage 0.20%, exact Zerodha charges"
+2026-12-09,20261209-135455,INIT,,,0.0,,,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,,,,,0.0,50000.0,,,,rules fingerprint 2683b59d4a321221

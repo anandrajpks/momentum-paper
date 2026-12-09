@@ -1,0 +1,146 @@
+{
+ "version": 1,
+ "start_date": "2026-12-09",
+ "last_date": "2026-12-09",
+ "cash": 50000.0,
+ "account": 50000.0,
+ "holdings": {},
+ "sleeve": {
+  "LAURUSLABS": 0.1,
+  "SANSERA": 0.1,
+  "SONACOMS": 0.1,
+  "GLAND": 0.1,
+  "CPPLUS": 0.1,
+  "NYKAA": 0.1,
+  "GLENMARK": 0.1,
+  "MCX": 0.1,
+  "ETERNAL": 0.1,
+  "LENSKART": 0.1
+ },
+ "exposure": 1.0,
+ "pending": [
+  {
+   "signal_date": "2026-12-09",
+   "kind": "orders",
+   "orders": [
+    {
+     "symbol": "LAURUSLABS",
+     "side": "BUY",
+     "qty": 2.0,
+     "rank": 1,
+     "why": "ranked 1 of 91 eligible stocks on momentum (6m and 12m return per unit of volatility); 6-month return +93%, 12-month +171%; beat the Nifty 500 by +84% over 126 days; closed above its 200-day EMA; Healthcare; market gate ON; promoter pledge 0%"
+    },
+    {
+     "symbol": "SANSERA",
+     "side": "BUY",
+     "qty": 1.0,
+     "rank": 2,
+     "why": "ranked 2 of 91 eligible stocks on momentum (6m and 12m return per unit of volatility); 6-month return +86%, 12-month +209%; beat the Nifty 500 by +76% over 126 days; closed above its 200-day EMA; Automobile and Auto Components; market gate ON; promoter pledge 0%"
+    },
+    {
+     "symbol": "SONACOMS",
+     "side": "BUY",
+     "qty": 5.0,
+     "rank": 3,
+     "why": "ranked 3 of 91 eligible stocks on momentum (6m and 12m return per unit of volatility); 6-month return +68%, 12-month +94%; beat the Nifty 500 by +58% over 126 days; closed above its 200-day EMA; Automobile and Auto Components; market gate ON; promoter pledge 0%"
+    },
+    {
+     "symbol": "GLAND",
+     "side": "BUY",
+     "qty": 1.0,
+     "rank": 4,
+     "why": "ranked 4 of 91 eligible stocks on momentum (6m and 12m return per unit of volatility); 6-month return +56%, 12-month +98%; beat the Nifty 500 by +47% over 126 days; closed above its 200-day EMA; Healthcare; market gate ON; promoter pledge 0%"
+    },
+    {
+     "symbol": "CPPLUS",
+     "side": "BUY",
+     "qty": 1.0,
+     "rank": 5,
+     "why": "ranked 5 of 91 eligible stocks on momentum (6m and 12m return per unit of volatility); 6-month return +32%, 12-month +189%; beat the Nifty 500 by +23% over 126 days; closed above its 200-day EMA; Capital Goods; market gate ON; promoter pledge 0%"
+    },
+    {
+     "symbol": "NYKAA",
+     "side": "BUY",
+     "qty": 13.0,
+     "rank": 6,
+     "why": "ranked 6 of 91 eligible stocks on momentum (6m and 12m return per unit of volatility); 6-month return +47%, 12-month +44%; beat the Nifty 500 by +37% over 126 days; closed above its 200-day EMA; Consumer Services; market gate ON; promoter pledge 0%"
+    },
+    {
+     "symbol": "GLENMARK",
+     "side": "BUY",
+     "qty": 1.0,
+     "rank": 7,
+     "why": "ranked 7 of 91 eligible stocks on momentum (6m and 12m return per unit of volatility); 6-month return +41%, 12-month +57%; beat the Nifty 500 by +31% over 126 days; closed above its 200-day EMA; Healthcare; market gate ON; promoter pledge 0%"
+    },
+    {
+     "symbol": "MCX",
+     "side": "BUY",
+     "qty": 1.0,
+     "rank": 8,
+     "why": "ranked 8 of 91 eligible stocks on momentum (6m and 12m return per unit of volatility); 6-month return +47%, 12-month +99%; beat the Nifty 500 by +38% over 126 days; closed above its 200-day EMA; Financial Services; market gate ON; promoter pledge 0%"
+    },
+    {
+     "symbol": "ETERNAL",
+     "side": "BUY",
+     "qty": 12.0,
+     "rank": 9,
+     "why": "ranked 9 of 91 eligible stocks on momentum (6m and 12m return per unit of volatility); 6-month return +62%, 12-month +33%; beat the Nifty 500 by +52% over 126 days; closed above its 200-day EMA; Consumer Services; market gate ON; promoter pledge 0%"
+    },
+    {
+     "symbol": "LENSKART",
+     "side": "BUY",
+     "qty": 7.0,
+     "rank": 10,
+     "why": "ranked 10 of 91 eligible stocks on momentum (6m and 12m return per unit of volatility); 6-month return +42%, 12-month +76%; beat the Nifty 500 by +32% over 126 days; closed above its 200-day EMA; Consumer Services; market gate ON; promoter pledge 0%"
+    }
+   ],
+   "signal_close": {
+    "GLENMARK": 3058.0,
+    "LENSKART": 715.6500244140625,
+    "MCX": 4146.89990234375,
+    "SONACOMS": 983.7999877929688,
+    "ETERNAL": 402.3500061035156,
+    "CPPLUS": 4528.5,
+    "SANSERA": 5391.7998046875,
+    "GLAND": 3489.89990234375,
+    "LAURUSLABS": 2715.5,
+    "NYKAA": 381.3999938964844
+   },
+   "gate": 1.0,
+   "vol_scale": 1.0
+  }
+ ],
+ "peak": 50000.0,
+ "peak_date": "2026-12-09",
+ "stopped": false,
+ "stop_date": null,
+ "book": {
+  "st": 0.0,
+  "lt": 0.0,
+  "div": 0.0
+ },
+ "last_price": {},
+ "last_ok": {},
+ "jump_pending": {},
+ "signal_dates": [
+  "2026-12-09"
+ ],
+ "rules_hash": "2683b59d4a321221",
+ "runs": [
+  {
+   "run_id": "20261209-135455",
+   "as_of": "2026-12-09",
+   "ran_at": "2026-12-09 13:56:39"
+  }
+ ],
+ "levels_hit": {},
+ "held_flags": {},
+ "backfill_before": null,
+ "fill_rule": "close",
+ "bench": {
+  "nifty": 0.0,
+  "liquid": 0.0,
+  "days": 0
+ },
+ "live_status": "ASM/GSM checked: 166 ASM and 68 GSM names loaded"
+}

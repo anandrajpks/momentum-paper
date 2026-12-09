@@ -1,0 +1,2 @@
+date,cash,holdings_value,value,peak,drawdown_pct,level,n_holdings,invested_pct,stopped,gate,run_id
+2026-12-09,50000.0,0.0,50000.0,50000.0,0.0,,0,0.0,False,1.0,20261209-135455

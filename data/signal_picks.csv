@@ -1,0 +1,11 @@
+signal_date,symbol,rank,held,weight,price,sector
+2026-12-09,LAURUSLABS,1,False,0.1,2715.5,Healthcare
+2026-12-09,SANSERA,2,False,0.1,5391.7998046875,Automobile and Auto Components
+2026-12-09,SONACOMS,3,False,0.1,983.7999877929688,Automobile and Auto Components
+2026-12-09,GLAND,4,False,0.1,3489.89990234375,Healthcare
+2026-12-09,CPPLUS,5,False,0.1,4528.5,Capital Goods
+2026-12-09,NYKAA,6,False,0.1,381.3999938964844,Consumer Services
+2026-12-09,GLENMARK,7,False,0.1,3058.0,Healthcare
+2026-12-09,MCX,8,False,0.1,4146.89990234375,Financial Services
+2026-12-09,ETERNAL,9,False,0.1,402.3500061035156,Consumer Services
+2026-12-09,LENSKART,10,False,0.1,715.6500244140625,Consumer Services
