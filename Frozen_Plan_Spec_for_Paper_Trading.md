@@ -1,6 +1,6 @@
 # Frozen plan spec (8 Dec 2026) - input for the paper-trading tool
 
-Code: `momentum_v4_FINAL_frozen.py` (same as `momentum_v4_colab.py`, 2,031 lines). Default settings ARE the frozen plan. Do not change them.
+Code: `momentum_v4_FINAL_frozen.py` (same as `momentum_v4_colab.py`, 2393 lines). Default settings ARE the frozen plan. Do not change them.
 
 ## Frozen settings (CFG)
 | Setting | Value |
@@ -32,3 +32,7 @@ Planning range: 10% to 14% a year; falls of 25%+ possible. Survivorship bias red
 
 ## Known limits
 Surveillance (ESM) not checked; fractional vs whole-share rounding on Rs 5,000 slots; DP fee on small sales; a fill 2 days late deepens the worst fall to about -29% in the earlier test.
+
+## Added 10 Dec 2026
+New switches `MAX_PRICE`, `RANDOM_SEED`, `N_RANDOM` and `MODE="munger"` (attack tests). All default off; the plan's results are unchanged (checked: max difference 0.0).
+New in round two: `MODE="munger2"` (lean-plan test and extra controls). Default results unchanged.

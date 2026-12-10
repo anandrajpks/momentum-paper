@@ -3,6 +3,8 @@
 # =============================================================================
 # MODE='review'  -> refresh prices, check holdings, list BUY / HOLD / SELL for your account (run daily or monthly)
 # MODE='checks'  -> robustness checks (big winners, late fills, benchmark, price jumps, deflated Sharpe) and the gold/bond/liquid test
+# MODE='munger'  -> the Munger attack: random-pick control, remove-one-rule, nearby settings, 3x costs, Rs 50k affordability, rolling windows
+# MODE='munger2' -> second round: the lean plan (3 rules removed), simple-momentum and weighting controls, regimes, correlation, entry quality, deflated Sharpe
 # MODE='full'    -> backtest, variants with pass/fail marks, trade statistics, bootstrap Monte Carlo
 # HOW TO RUN (change values in CFG only, never delete lines):
 #   Step 1:       MODE="selftest" -> checks that Screener pages can be read (takes seconds).
@@ -75,6 +77,8 @@ CFG = dict(
     TRIM_CAP=0.13,
     SECTOR_CAP=3,                 # max stocks per industry (tested 4 of 15; 3 of 10 keeps a similar share)
     FULL_REWEIGHT_MONTHS=(3, 6, 9, 12),
+    MAX_PRICE=None,               # e.g. 5000 = never buy a stock priced above this (one share must fit the slot)
+    RANDOM_SEED=0,                # used only by RANK="random" (the control test in MODE="munger")
     HIGH_NEAR=None,               # e.g. 0.15 = buy only stocks within 15% of their 52-week high
     MAX_BETA=None,                # e.g. 1.0 = only buy stocks that move less than the market
     TRAIL_STOP=None,              # e.g. 0.15 = sell if 15% below its high since purchase
@@ -138,6 +142,7 @@ CFG = dict(
                                   # set for old and new members). False = keep NSE list labels where they exist
     TRI_CSV=None,                 # optional: file with columns date,level of the real Nifty 500 total return index
                                   # (made by pit_tools_colab.py); replaces the dividend stand-in in the checks
+    N_RANDOM=20,                  # MODE="munger": how many random-pick runs (each is a full backtest)
     TRIALS=20,                    # about how many variants were tried in total (for the deflated Sharpe ratio)
 )
 
@@ -413,6 +418,8 @@ def eligible(f, cfg, i):
         ok &= row("beta") <= cfg["MAX_BETA"]
     if cfg.get("HIGH_NEAR"):
         ok &= row("high_52w") >= 1 - cfg["HIGH_NEAR"]
+    if cfg.get("MAX_PRICE"):
+        ok &= row("close") <= cfg["MAX_PRICE"]
     if cfg["F_ABOVE_200"]:
         ok &= f["trend"][cfg["STOCK_TREND"]].iloc[i]
     if cfg["F_ABSOLUTE"]:
@@ -429,7 +436,7 @@ def scores(f, cfg, i, held=()):
     if cfg["BUY_FILTERS_ONLY"] and len(held):
         loose = dict(cfg, LIQUID_TOP=10 ** 6, DROP_ILLIQUID_PCT=0.0, MIN_TRADED_CR=0.0,
                      MIN_PRICE=0.0, MAX_VOL_PCTILE=1.0, MAX_CIRCUIT_DAYS=63,
-                     MAX_BETA=None, HIGH_NEAR=None)
+                     MAX_BETA=None, HIGH_NEAR=None, MAX_PRICE=None)
         if cfg["RS_BUY_ONLY"]:
             loose["F_REL_STRENGTH"] = False
         ok = ok | (eligible(f, loose, i) & pd.Series(f["cols"].isin(held), index=f["cols"]))
@@ -467,6 +474,10 @@ def scores(f, cfg, i, held=()):
         s = 0.5 * pr(g("r12_1")) + 0.5 * pr(-g("discrete"))
     elif kind == "podcast":
         s = (g("r1") + g("r6") + g("r9")) / g("vol3")
+    elif kind == "random":            # control: same rules, but the picks are random (see MODE="munger")
+        base_ = (g("r12") / g("vol12")).replace([np.inf, -np.inf], np.nan).dropna()
+        r_ = np.random.default_rng([cfg["RANDOM_SEED"], i // 63]).random(len(f["cols"]))   # reshuffled every ~quarter
+        s = pd.Series(r_, index=f["cols"]).reindex(base_.index)
     else:
         raise ValueError("Unknown RANK: " + kind)
     return s.replace([np.inf, -np.inf], np.nan).dropna().sort_values(ascending=False, kind="stable")
@@ -2017,6 +2028,353 @@ def checks_report(data, cfg):
     return summary, pc
 
 
+# =============================================================================
+# v6 PART F: the Munger attack (MODE="munger"): invert, and try to break the plan
+# Marks are written here BEFORE any run. Nothing in this part changes the plan.
+# =============================================================================
+def _cagr(eq):
+    return 100 * ((eq.iloc[-1] / eq.iloc[0]) ** (365.25 / max((eq.index[-1] - eq.index[0]).days, 1)) - 1)
+
+def munger_report(data, cfg):
+    pd.set_option("display.width", 250)
+    f = prepare(data, cfg)
+    base, info = simulate(f, cfg)
+    bl = _line(base, cfg)
+    marks = []
+    curves = {PLAN_NAME: base}
+
+    def go(label, **chg):
+        eq, inf = simulate(f, dict(cfg, **chg))
+        curves[label] = eq
+        print("done:", label, flush=True)
+        return eq, inf
+
+    def table(labels):
+        t = pd.DataFrame({k: _line(curves[k], cfg) for k in labels}).T
+        t.insert(0, "dCAGR", t["CAGR %"] - bl["CAGR %"])
+        t.insert(1, "dWorst fall", t["Max DD %"] - bl["Max DD %"])
+        return t
+
+    print(f"\n=== BASELINE ===\n{pd.DataFrame({PLAN_NAME: bl}).T.round(2).to_string()}")
+
+    # ---- TEST 1: is it the ranking, or just the rules? (random picks, same filters, gate, exit, costs, tax)
+    start = pd.Timestamp(cfg["BACKTEST_START"])
+    ew = universe_equal_weight(f, cfg, start)
+    rnd = []
+    for k in range(cfg["N_RANDOM"]):
+        eq, _ = simulate(f, dict(cfg, RANK="random", RANDOM_SEED=k))
+        rnd.append(_line(eq, cfg))
+        print(f"random run {k + 1}/{cfg['N_RANDOM']}: CAGR {rnd[-1]['CAGR %']:.2f}  worst fall {rnd[-1]['Max DD %']:.1f}", flush=True)
+    r = pd.DataFrame(rnd)
+    print("\n=== TEST 1: RANDOM PICKS WITH EVERYTHING ELSE THE SAME (is the edge the ranking?) ===")
+    print(r[["CAGR %", "Max DD %", "Sharpe"]].describe(percentiles=[.1, .5, .9]).loc[["min", "10%", "50%", "90%", "max"]].round(2).to_string())
+    print(f"Plan: CAGR {bl['CAGR %']:.2f}, worst fall {bl['Max DD %']:.1f}, Sharpe {bl['Sharpe']:.2f}")
+    print(f"Plan beats {(r['CAGR %'] < bl['CAGR %']).mean():.0%} of random runs on CAGR and {(r['Sharpe'] < bl['Sharpe']).mean():.0%} on Sharpe.")
+    print(f"Universe equal weight, no gate, no costs (same survivor bias): CAGR {_cagr(ew):.2f}, worst fall {100 * (ew / ew.cummax() - 1).min():.1f}")
+    p_c, p_s = (r["CAGR %"] < bl["CAGR %"]).mean(), (r["Sharpe"] < bl["Sharpe"]).mean()
+    marks.append(("1 Ranking adds value", f"plan beats {p_c:.0%} of random runs on CAGR, {p_s:.0%} on Sharpe",
+                  "PASS" if min(p_c, p_s) >= 0.90 else "FAIL", "mark: above 90% of random runs on both"))
+
+    # ---- TEST 2: take each rule out, one at a time
+    abl = {"no market gate": dict(GATE="none"), "no relative-strength filter": dict(F_REL_STRENGTH=False),
+           "no stock trend filter or weekly exit": dict(F_ABOVE_200=False), "no volatility target": dict(VOL_TARGET=None),
+           "no sector cap": dict(SECTOR_CAP=99), "no volatility screen": dict(MAX_VOL_PCTILE=1.0),
+           "no circuit screen": dict(MAX_CIRCUIT_DAYS=63), "no rank buffer (exit rank = N)": dict(EXIT_RANK=cfg["N"]),
+           "gate checked monthly, not weekly": dict(GATE_CHECK="M"), "stock exit checked monthly, not weekly": dict(STOCK_EXIT_CHECK="M")}
+    for k, v in abl.items():
+        go(k, **v)
+    t2 = table(list(abl))
+    t2["dSharpe"] = t2["Sharpe"] - bl["Sharpe"]
+    def verdict(row):
+        if abs(row["dCAGR"]) <= 0.5 and abs(row["dWorst fall"]) <= 1 and abs(row["dSharpe"]) <= 0.03:
+            return "dead weight? (could be deleted)"
+        if row["dSharpe"] > 0.03:
+            return "removal looks BETTER (investigate, do not adopt)"
+        return "earns its place"
+    t2["verdict"] = t2.apply(verdict, axis=1)
+    print("\n=== TEST 2: REMOVE ONE RULE AT A TIME ===")
+    print(t2[["CAGR %", "Max DD %", "Sharpe", "dCAGR", "dWorst fall", "dSharpe", "verdict"]].round(2).to_string())
+    dead = [k for k, v in t2["verdict"].items() if v.startswith("dead")]
+    better = [k for k, v in t2["verdict"].items() if v.startswith("removal")]
+    marks.append(("2 Every rule earns its place", f"dead weight: {dead or 'none'}; removal better: {better or 'none'}",
+                  "PASS" if not dead and not better else "REVIEW", "mark: each removal worsens Sharpe by > 0.03 or CAGR by > 0.5 or worst fall by > 1"))
+
+    # ---- TEST 3: nearby settings (is the plan an isolated peak?)
+    grid = {}
+    for d in (63, 189, 252):
+        grid[f"relative strength {d} days"] = dict(RS_DAYS=d)
+    for tr in ("sma_d", "ema_w", "ema_m"):
+        grid[f"stock trend = {tr}"] = dict(STOCK_TREND=tr)
+    for n_ in (5, 15, 20):
+        grid[f"{n_} stocks, exit rank {2 * n_}"] = dict(N=n_, EXIT_RANK=2 * n_, SECTOR_CAP=max(2, round(0.3 * n_)))
+    for vt in (0.15, 0.25, None):
+        grid[f"volatility target {vt}"] = dict(VOL_TARGET=vt)
+    grid["reweight every month"] = dict(FULL_REWEIGHT_MONTHS=tuple(range(1, 13)))
+    grid["reweight only Jun and Dec"] = dict(FULL_REWEIGHT_MONTHS=(6, 12))
+    grid["review ranks quarterly"] = dict(REVIEW_MONTHS=(3, 6, 9, 12))
+    for k, v in grid.items():
+        go(k, **v)
+    t3 = table(list(grid))
+    t3["dSharpe"] = t3["Sharpe"] - bl["Sharpe"]
+    print("\n=== TEST 3: NEARBY SETTINGS (for stability only; none may be adopted from this) ===")
+    print(t3[["CAGR %", "Max DD %", "Sharpe", "dCAGR", "dWorst fall", "dSharpe"]].round(2).to_string())
+    ok3 = ((t3["dCAGR"] >= -2) & (t3["dSharpe"] >= -0.15)).mean()
+    marks.append(("3 Not an isolated peak", f"{ok3:.0%} of {len(t3)} nearby settings stay within 2 points CAGR and 0.15 Sharpe",
+                  "PASS" if ok3 >= 0.80 else "FAIL", "mark: at least 80% of nearby settings"))
+
+    # ---- TEST 4: costs at multiples of the base cost
+    c0 = cfg["COST"]
+    cl = {}
+    for m in (1.5, 2.0, 3.0):
+        cl[f"cost x{m} ({100 * c0 * m:.1f}% a side)"] = dict(COST=c0 * m)
+        go(list(cl)[-1], **cl[list(cl)[-1]])
+    t4 = table(list(cl))
+    tri = tri_proxy(f["bench"], cfg).reindex(base.index).ffill()
+    tri_c = _cagr(tri / tri.iloc[0])
+    print("\n=== TEST 4: COSTS AT 1.5x, 2x, 3x THE BASE ===")
+    print(t4[["CAGR %", "Max DD %", "Sharpe", "dCAGR", "dWorst fall"]].round(2).to_string())
+    worst_c = t4["CAGR %"].iloc[-1]
+    print(f"Nifty 500 + 1.2% dividends over the same days: {tri_c:.2f}% a year (stand-in for the real index return)")
+    marks.append(("4 Survives 3x costs", f"{worst_c:.1f}% at {100 * c0 * 3:.1f}% a side vs {tri_c:.1f}% for the index",
+                  "PASS" if worst_c > tri_c else "FAIL", "mark: still above the index total-return stand-in"))
+
+    # ---- TEST 5: can a Rs 50,000 account really follow it? (one share must fit the slot)
+    slot = cfg["ACCOUNT"] / cfg["N"]
+    aff = {f"price cap Rs {slot:,.0f} (one share fits the slot)": dict(MAX_PRICE=slot),
+           f"price cap Rs {2 * slot:,.0f}": dict(MAX_PRICE=2 * slot),
+           f"5 stocks, cap Rs {cfg['ACCOUNT'] / 5:,.0f}": dict(N=5, EXIT_RANK=10, SECTOR_CAP=2, MAX_PRICE=cfg["ACCOUNT"] / 5)}
+    for k, v in aff.items():
+        go(k, **v)
+    t5 = table(list(aff))
+    print("\n=== TEST 5: STOCKS YOU CANNOT AFFORD WITH THIS ACCOUNT ===")
+    print(t5[["CAGR %", "Max DD %", "Sharpe", "dCAGR", "dWorst fall"]].round(2).to_string())
+    tl = trade_frame(info["trade_log"], cfg)
+    if len(tl):
+        def px(row):
+            try:
+                return float(f["close"][row["symbol"]].asof(row["entry"]))
+            except Exception:
+                return np.nan
+        tl["price at entry"] = tl.apply(px, axis=1)
+        top = tl.sort_values("ret_pct", ascending=False).head(12)[["symbol", "entry", "exit", "ret_pct", "price at entry"]].copy()
+        top["fits the slot"] = top["price at entry"] <= slot
+        print("The 12 biggest winners, and whether one share fitted the slot:")
+        print(top.round(1).to_string(index=False))
+    first = t5.iloc[0]
+    marks.append(("5 Small account can follow", f"price-capped plan {first['CAGR %']:.1f}% / {first['Max DD %']:.1f}% vs {bl['CAGR %']:.1f}% / {bl['Max DD %']:.1f}%",
+                  "PASS" if first["dCAGR"] >= -2 and first["dWorst fall"] >= -3 else "FAIL",
+                  "mark: within 2 points CAGR and 3 points worst fall of the plan"))
+
+    # ---- TEST 6: sub-periods and rolling three-year windows
+    cuts = [("2008-2013", "2008-01-01", "2013-12-31"), ("2014-2017", "2014-01-01", "2017-12-31"),
+            ("2018-2021", "2018-01-01", "2021-12-31"), ("2022-latest", "2022-01-01", "2100-01-01")]
+    bench = (f["bench"].reindex(base.index).ffill())
+    rows = {}
+    for name, a, b in cuts:
+        e, bb = base.loc[a:b], bench.loc[a:b]
+        if len(e) > 60:
+            rows[name] = {"plan CAGR %": _cagr(e), "plan worst fall %": 100 * (e / e.cummax() - 1).min(),
+                          "Nifty 500 CAGR %": _cagr(bb), "Nifty 500 worst fall %": 100 * (bb / bb.cummax() - 1).min()}
+    print("\n=== TEST 6a: FOUR PERIODS ===")
+    print(pd.DataFrame(rows).T.round(1).to_string())
+    w = 756
+    roll = (base / base.shift(w)) ** (252 / w) - 1
+    rollb = (bench / bench.shift(w)) ** (252 / w) - 1
+    ok_ = roll.notna().values & rollb.notna().values
+    roll, rollb = roll[ok_], pd.Series(rollb.values[ok_], index=roll.index[ok_])
+    beat_cash, beat_idx = (roll > cfg["CASH_RATE"]).mean(), float((roll.values > rollb.values).mean())
+    print("\n=== TEST 6b: EVERY ROLLING THREE-YEAR WINDOW ===")
+    print(f"Beat the liquid fund ({100 * cfg['CASH_RATE']:.1f}%): {beat_cash:.0%} of windows. Beat the Nifty 500 price index: {beat_idx:.0%}. "
+          f"Worst window {100 * roll.min():.1f}% a year (ending {roll.idxmin().date()}); median {100 * roll.median():.1f}%.")
+    marks.append(("6 Works in most 3-year windows", f"beats the liquid fund in {beat_cash:.0%} of windows; worst {100 * roll.min():.1f}% a year",
+                  "PASS" if beat_cash >= 0.80 and roll.min() > 0 else "FAIL", "mark: at least 80% of windows and worst window above 0"))
+
+    # ---- TEST 7: rebounds after big index falls (does the gate make you miss them?)
+    dd = bench / bench.cummax() - 1
+    grp = (dd == 0).cumsum()
+    eps = []
+    for _, g in dd.groupby(grp):
+        if g.min() <= -0.20:
+            tr_ = g.idxmin()
+            k = base.index.get_loc(tr_)
+            e = min(k + 126, len(base) - 1)
+            if e > k:
+                eps.append({"index trough": tr_.date(), "index fall %": 100 * g.min(),
+                            "index next 6m %": 100 * (bench.iloc[e] / bench.iloc[k] - 1),
+                            "plan next 6m %": 100 * (base.iloc[e] / base.iloc[k] - 1)})
+    ep = pd.DataFrame(eps)
+    print("\n=== TEST 7: THE 6 MONTHS AFTER EVERY INDEX FALL OF 20% OR MORE ===")
+    if len(ep):
+        ep["share of rebound captured %"] = 100 * ep["plan next 6m %"] / ep["index next 6m %"]
+        print(ep.round(1).to_string(index=False))
+        cap = ep["plan next 6m %"].sum() / ep["index next 6m %"].sum()
+        marks.append(("7 Catches rebounds", f"captures {cap:.0%} of the index's 6-month rebound across {len(ep)} falls",
+                      "PASS" if cap >= 0.5 else "FAIL", "mark: at least half"))
+    else:
+        print("No index fall of 20% or more in the period.")
+
+    # ---- TEST 8: trades, whipsaw, winner dependence, tail days
+    if len(tl):
+        short = tl[tl["days"] <= 20]
+        tot = tl["pnl_rs"].sum()
+        top10 = tl.sort_values("pnl_rs", ascending=False).head(max(1, len(tl) // 10))["pnl_rs"].sum()
+        print("\n=== TEST 8: TRADES AND TAILS (information) ===")
+        print(f"{len(tl)} closed trades. Held 20 days or less: {len(short)} ({len(short) / len(tl):.0%}), average {short['ret_pct'].mean():.1f}%, "
+              f"total P&L Rs {short['pnl_rs'].sum():,.0f}.")
+        print(f"The best 10% of trades made {top10 / tot:.0%} of total profit before tax (before the tax and costs paid).")
+    r_ = base.pct_change().dropna()
+    wk = base.groupby(base.index.to_period("W")).last().pct_change().dropna()
+    mo = base.groupby(base.index.to_period("M")).last().pct_change().dropna()
+    print(f"Worst day {100 * r_.min():.1f}% ({r_.idxmin().date()}), worst week {100 * wk.min():.1f}%, worst month {100 * mo.min():.1f}% ({mo.idxmin()}).")
+    print(f"Months that lost more than 5%: {(mo < -0.05).sum()} of {len(mo)}.")
+
+    print("\n=== SUMMARY OF MARKS (set before the run) ===")
+    print(pd.DataFrame(marks, columns=["test", "result", "mark", "rule"]).to_string(index=False))
+    print(f"Runs added by this report: about {len(curves) - 1 + cfg['N_RANDOM']}. They were for stability and attack only; "
+          "nothing here may be adopted without its own pre-written test.")
+    print("Still survivor-biased (about 21% of 2008 index weight is unpriceable); use MEMBERSHIP_CSV for the fairer run.")
+    pd.DataFrame(curves).to_csv("momentum_munger_curves.csv")
+    return marks, curves
+
+
+# =============================================================================
+# v6 PART G: second attack round (MODE="munger2"): the lean plan and the tests the first round missed
+# Marks are written here BEFORE any run. Nothing in this part changes the plan.
+# =============================================================================
+def munger2_report(data, cfg):
+    pd.set_option("display.width", 250)
+    f = prepare(data, cfg)
+    base, info = simulate(f, cfg)
+    bl = _line(base, cfg)
+    marks, curves = [], {PLAN_NAME: base}
+
+    def go(label, **chg):
+        eq, inf = simulate(f, dict(cfg, **chg))
+        curves[label] = eq
+        print("done:", label, flush=True)
+        return eq, inf
+
+    def table(labels):
+        t = pd.DataFrame({k: _line(curves[k], cfg) for k in labels}).T
+        t.insert(0, "dCAGR", t["CAGR %"] - bl["CAGR %"])
+        t.insert(1, "dWorst fall", t["Max DD %"] - bl["Max DD %"])
+        t["dSharpe"] = t["Sharpe"] - bl["Sharpe"]
+        return t
+
+    print(f"\n=== BASELINE ===\n{pd.DataFrame({PLAN_NAME: bl}).T.round(2).to_string()}")
+
+    # ---- TEST 9: the lean plan (remove the three rules that looked like dead weight, together)
+    lean = dict(F_REL_STRENGTH=False, F_ABOVE_200=False, MAX_CIRCUIT_DAYS=63)
+    go("LEAN: no relative-strength filter, no stock trend filter or exit, no circuit screen", **lean)
+    go("lean minus the trend filter only (keeps relative strength and circuits)", F_ABOVE_200=False, **{})
+    go("lean minus the relative-strength filter only", F_REL_STRENGTH=False)
+    go("lean minus the circuit screen only", MAX_CIRCUIT_DAYS=63)
+    t9 = table(list(curves)[1:])
+    print("\n=== TEST 9: THE LEAN PLAN (three rules removed together) ===")
+    print(t9[["CAGR %", "Max DD %", "Sharpe", "dCAGR", "dWorst fall", "dSharpe", "CAGR 1st half %", "CAGR 2nd half %"]].round(2).to_string())
+    L = t9.iloc[0]
+    halves_ok = (L["CAGR 1st half %"] >= bl["CAGR 1st half %"] - 1) and (L["CAGR 2nd half %"] >= bl["CAGR 2nd half %"] - 1)
+    ok9 = L["dCAGR"] >= -0.5 and L["dWorst fall"] >= -1 and L["dSharpe"] >= -0.03 and halves_ok
+    marks.append(("9 Lean plan is as good", f"lean {L['CAGR %']:.1f}% / {L['Max DD %']:.1f}% / Sharpe {L['Sharpe']:.2f} vs plan {bl['CAGR %']:.1f}% / {bl['Max DD %']:.1f}% / {bl['Sharpe']:.2f}",
+                  "PASS" if ok9 else "FAIL", "mark: CAGR no more than 0.5 lower, worst fall no more than 1 deeper, Sharpe no more than 0.03 lower, each half within 1 point"))
+
+    # ---- TEST 10: simple momentum and weighting alternatives (same rules, same costs)
+    go("simple 12-month return as the score", RANK="ret_12m")
+    go("simple 6-month return as the score", RANK="ret_6m")
+    go("inverse-volatility weights (cap 15% a stock)", WEIGHTING="inv_vol", STOCK_CAP=0.15, TRIM_CAP=0.18)
+    t10 = table(["simple 12-month return as the score", "simple 6-month return as the score", "inverse-volatility weights (cap 15% a stock)"])
+    print("\n=== TEST 10: SIMPLER SCORES AND OTHER WEIGHTS ===")
+    print(t10[["CAGR %", "Max DD %", "Sharpe", "dCAGR", "dWorst fall", "dSharpe"]].round(2).to_string())
+    beats = (t10.iloc[:2]["dSharpe"] <= -0.03).all()
+    marks.append(("10 Beats simple momentum", f"plan Sharpe minus simple 12m {-t10.iloc[0]['dSharpe']:+.2f}, minus simple 6m {-t10.iloc[1]['dSharpe']:+.2f}",
+                  "PASS" if beats else "FAIL", "mark: plan Sharpe at least 0.03 above both simple scores"))
+
+    # ---- TEST 11: regimes (information)
+    bench = f["bench"].reindex(base.index).ffill()
+    rp, rb = base.pct_change().fillna(0), bench.pct_change().fillna(0)
+    up = (bench > bench.rolling(200).mean()).shift(1).fillna(False).astype(bool)
+    vol = rb.rolling(63).std().shift(1) * np.sqrt(252)
+    lo_, hi_ = vol.quantile(1 / 3), vol.quantile(2 / 3)
+    regs = {"index above its 200-day average": up, "index below its 200-day average": ~up,
+            "calm (lowest third of index volatility)": vol <= lo_, "middle volatility": (vol > lo_) & (vol <= hi_),
+            "stormy (highest third of index volatility)": vol > hi_}
+    rows = {}
+    for k, m in regs.items():
+        m = m.reindex(rp.index).fillna(False).astype(bool)
+        rows[k] = {"share of days %": 100 * m.mean(), "plan % a year": 100 * rp[m].mean() * 252, "Nifty 500 % a year": 100 * rb[m].mean() * 252}
+    print("\n=== TEST 11: BY MARKET REGIME (information, average yearly pace on those days) ===")
+    print(pd.DataFrame(rows).T.round(1).to_string())
+
+    # ---- TEST 12: what the portfolio really holds (correlation and industry crowding)
+    tl = trade_frame(info["trade_log"], cfg)
+    ret = f["ret"]
+    pos = {c: j for j, c in enumerate(f["cols"])}
+    month_ends = base.index[f["month_end"].reindex(base.index).fillna(False).values]
+    cors, crowd, nh = [], [], []
+    for d in month_ends:
+        hs = tl[(tl["entry"] <= d) & (tl["exit"] > d)]["symbol"].unique().tolist()
+        nh.append(len(hs))
+        if len(hs) >= 3:
+            w = ret.loc[:d].tail(126)[hs]
+            c = w.corr().values
+            cors.append(np.nanmean(c[np.triu_indices(len(hs), 1)]))
+            secs = pd.Series([f["sector"][pos[h]] for h in hs]).value_counts()
+            crowd.append(int(secs.iloc[0]))
+    print("\n=== TEST 12: WHAT THE PORTFOLIO HOLDS (information) ===")
+    if cors:
+        cs = pd.Series(cors)
+        print(f"Average holdings at month ends: {np.mean(nh):.1f}. Average pairwise correlation (126 days): {cs.mean():.2f}; "
+              f"highest {cs.max():.2f}; above 0.5 in {(cs > 0.5).mean():.0%} of months.")
+        print(f"Most stocks in one industry: average {np.mean(crowd):.1f}, hit the cap of {cfg['SECTOR_CAP']} in {(np.array(crowd) >= cfg['SECTOR_CAP']).mean():.0%} of months.")
+
+    # ---- TEST 13: entry quality and selling too early (information, nothing adopted)
+    if len(tl):
+        def asof(key, r):
+            try:
+                return float(f[key][r["symbol"]].asof(r["entry"]))
+            except Exception:
+                return np.nan
+        tl["r1"] = tl.apply(lambda r: asof("r1", r), axis=1)
+        tl["near_high"] = tl.apply(lambda r: asof("high_52w", r), axis=1)
+        print("\n=== TEST 13a: DOES BUYING AFTER A BIG RUN-UP HURT? (trades grouped by the month before the buy) ===")
+        for key, label in (("r1", "return in the month before buying"), ("near_high", "closeness to the 52-week high (1 = at the high)")):
+            g = tl.dropna(subset=[key])
+            if len(g) > 30:
+                g = g.assign(bucket=pd.qcut(g[key], 3, labels=["lowest third", "middle third", "highest third"]))
+                print(f"by {label}:")
+                print(g.groupby("bucket", observed=True)["ret_pct"].agg(["count", "mean", "median"]).round(1).to_string())
+        idxs = f["idx"]
+        after = []
+        for _, r in tl.iterrows():
+            k = idxs.searchsorted(r["exit"])
+            if k + 60 < len(idxs):
+                sp, bp = f["p"][r["symbol"]], f["bench"]
+                after.append({"won": r["ret_pct"] > 0, "stock": sp.iloc[k + 60] / sp.iloc[k] - 1 if sp.iloc[k] > 0 else np.nan,
+                              "index": bp.iloc[k + 60] / bp.iloc[k] - 1})
+        if after:
+            a = pd.DataFrame(after).dropna()
+            print("\n=== TEST 13b: WHAT THE STOCKS DID IN THE 60 DAYS AFTER WE SOLD (are winners sold too early?) ===")
+            print(a.groupby("won")[["stock", "index"]].mean().mul(100).round(1).rename(index={True: "sold at a profit", False: "sold at a loss"}).to_string())
+
+    # ---- TEST 14: how many tries now? (deflated Sharpe)
+    rets = {n: e.pct_change().dropna() for n, e in curves.items()}
+    tries = cfg["TRIALS"] + 51 + len(curves) - 1
+    ds = deflated_sharpe(rets, PLAN_NAME, cfg, tries)
+    print(f"\n=== TEST 14: DEFLATED SHARPE AFTER ABOUT {tries} TRIES (20 earlier + 51 in round one + this round) ===")
+    print(ds.round(3).to_string(index=False))
+    loose, strict = ds.iloc[0]["chance it is real"], ds.iloc[2]["chance it is real"]
+    marks.append(("14 Sharpe not a lucky pick", f"{loose:.0%} chance real at {tries} tries ({strict:.0%} strict)",
+                  "PASS" if loose >= 0.95 else "FAIL", "mark: at least 95% (loose case)"))
+
+    print("\n=== SUMMARY OF MARKS (set before the run) ===")
+    print(pd.DataFrame(marks, columns=["test", "result", "mark", "rule"]).to_string(index=False))
+    print("Not tested here, and why: fills at the next OPEN (no open prices in the cache), whole-share rounding, partial fills and trapped "
+          "positions (no order-book data), point-in-time fundamentals (not available free). The forward paper test covers these.")
+    print("Nothing here may be adopted on this report alone. A PASS on the lean plan means it may go to one paper-trading comparison, not live.")
+    pd.DataFrame(curves).to_csv("momentum_munger2_curves.csv")
+    return marks, curves
+
+
 if __name__ == "__main__":
     if CFG["MODE"] == "selftest":          # quick check of the Screener read; no prices are downloaded
         for _s in CFG.get("SELFTEST_SYMBOLS", ["DIVISLAB"]):
@@ -2025,6 +2383,10 @@ if __name__ == "__main__":
     _data = load_data(CFG)
     if CFG["MODE"] == "checks":
         checks_report(_data, CFG)
+    elif CFG["MODE"] == "munger":
+        munger_report(_data, CFG)
+    elif CFG["MODE"] == "munger2":
+        munger2_report(_data, CFG)
     elif CFG["MODE"] == "review":
         review_today(refresh_prices(_data, CFG), CFG)
     else:
