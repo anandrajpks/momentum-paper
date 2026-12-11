@@ -55,6 +55,24 @@ jobs:
           PYTHONUNBUFFERED: "1"
         run: python momentum_paper_tool.py
 
+      - name: Capture daily OHLC for all stocks
+        if: ${{ (inputs.mode || 'run') == 'run' || inputs.mode == 'report' }}
+        continue-on-error: true
+        env:
+          PAPER_MODE: ${{ inputs.mode || 'run' }}
+          PAPER_FOLDER: data
+        run: python ohlc_run.py
+
+      - name: Save the daily rank snapshot
+        if: ${{ (inputs.mode || 'run') == 'run' || inputs.mode == 'report' }}
+        continue-on-error: true
+        env:
+          PAPER_MODE: ${{ inputs.mode || 'run' }}
+          PAPER_FOLDER: data
+          PAPER_CACHE_DIR: cache
+          PYTHONUNBUFFERED: "1"
+        run: python rank_snapshot.py
+
       - name: Publish the dashboard data
         if: ${{ (inputs.mode || 'run') != 'selftest' }}
         run: |
