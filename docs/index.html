@@ -203,7 +203,8 @@ function mkChart(id, cfg) { if (charts[id]) charts[id].destroy(); charts[id] = n
 const axisOpts = () => ({ ticks: { color: css("--muted"), maxTicksLimit: window.innerWidth < 600 ? 4 : 7, maxRotation: 0 }, grid: { color: css("--line") } });
 
 let cmpOn = false; try { cmpOn = localStorage.getItem("cmpOn") === "1"; } catch (e) {}
-function indexMap() { const b = OH && OH.symbols && OH.symbols[OH.index]; return b ? Object.fromEntries(b.map(r => [r[0], r[4]])) : null; }
+const dailyOf = e => Array.isArray(e) ? e : (e && e.d) || [];     // old format was a plain list of daily bars
+function indexMap() { const e = OH && OH.symbols && OH.symbols[OH.index]; const b = e && dailyOf(e); return b && b.length ? Object.fromEntries(b.map(r => [r[0], r[4]])) : null; }
 function drawValue() {
   const d = DATA, s = sample(d.series, view), labels = s.map(r => r.date);
   const cb = $("#cmpOn"); cb.checked = cmpOn;
@@ -335,7 +336,7 @@ load();
 setInterval(() => { if (!document.hidden) load(); }, 15 * 60 * 1000);
 
 // ================= OHLC panel (click any stock) =================
-let OH = null, ohP = "D", ohSym = null, ohBars = [], ohHover = -1;
+let ohAvg = "", ohHasAvg = false; let OH = null, ohP = "D", ohSym = null, ohBars = [], ohHover = -1;
 function loadOhlc() {
   if (OH) return Promise.resolve(OH);
   return fetch("ohlc.json?t=" + Date.now()).then(r => { if (!r.ok) throw new Error("ohlc.json not found yet (it appears after the next daily run)"); return r.json(); }).then(j => (OH = j));
@@ -365,26 +366,30 @@ function fillSel() {
   $("#osym").innerHTML = names.map(n => `<option value="${esc(n)}"${n === ohSym ? " selected" : ""}>${n === OH.index ? "Nifty 500 (index)" : esc(n)}</option>`).join("");
 }
 function drawOhlc() {
-  const raw = OH.symbols[ohSym];
+  const ent = OH.symbols[ohSym], raw = dailyOf(ent);
   $("#oname").textContent = ohSym === OH.index ? "Nifty 500 (index)" : ohSym;
   $("#operiod").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.p === ohP));
   if (!raw || !raw.length) { $("#oread").textContent = "No OHLC stored yet for " + ohSym + "."; $("#otbl").innerHTML = ""; ohBars = []; const c = $("#oc"); c.getContext("2d").clearRect(0, 0, c.width, c.height); return; }
-  const all = aggBars(raw, ohP), show = ohP === "D" ? 90 : ohP === "W" ? 52 : 24;
-  ohBars = all.slice(-show); ohHover = -1;
-  $("#onote").textContent = `Data as of ${OH.asof} (updated ${OH.updated_at}). Prices are raw closes from Yahoo Finance; ${ohP === "D" ? "last 90 days shown, up to 300 stored here" : ohP === "W" ? "weeks end on Friday, built from the daily bars" : "calendar months built from the daily bars"}. The last ${ohP === "W" ? "week" : ohP === "M" ? "month" : "bar"} may still be in progress.`;
+  const pre = !Array.isArray(ent) && ent[ohP.toLowerCase()];            // stored daily / weekly / monthly bars, each with its average
+  const all = pre && pre.length ? pre : aggBars(raw, ohP), show = ohP === "D" ? 90 : ohP === "W" ? 52 : 24;
+  const avgName = (OH.avg || { D: "SMA 200 (days)", W: "SMA 50 (weeks)", M: "SMA 10 (months)" })[ohP];
+  ohBars = all.slice(-show); ohHover = -1; ohAvg = avgName; ohHasAvg = ohBars.some(b => b[6] != null);
+  $("#onote").textContent = `Data as of ${OH.asof} (updated ${OH.updated_at}). Prices are Yahoo Finance closes (adjusted for splits). The orange line is the ${avgName} simple average of the close, stored with the data${ohHasAvg ? "" : " (not enough history stored yet for this stock)"}; ${ohP === "D" ? "last 90 days shown" : ohP === "W" ? "weeks end on Friday" : "calendar months"}. The last ${ohP === "W" ? "week" : ohP === "M" ? "month" : "bar"} may still be in progress.`;
   readout(ohBars.length - 1); paintOhlc(); tableOhlc(all);
 }
 function readout(i) {
-  const b = ohBars[i]; if (!b) return; const p = ohBars[i - 1], chg = p ? (b[4] / p[4] - 1) * 100 : null;
+  const b = ohBars[i]; if (!b) return; const p = ohBars[i - 1], chg = p ? (b[4] / p[4] - 1) * 100 : null, av = b[6], vs = av ? (b[4] / av - 1) * 100 : null;
   $("#oread").innerHTML = `<b>${esc(b[0])}</b> &nbsp; O ${inr(b[1], 2)} &nbsp; H ${inr(b[2], 2)} &nbsp; L ${inr(b[3], 2)} &nbsp; C <b>${inr(b[4], 2)}</b> &nbsp; Vol ${Number(b[5]).toLocaleString("en-IN")}` +
-    (chg == null ? "" : ` &nbsp; <span class="${sgn(chg)}">${pct(chg)}</span>`);
+    (chg == null ? "" : ` &nbsp; <span class="${sgn(chg)}">${pct(chg)}</span>`) +
+    (av == null ? "" : ` &nbsp; <span style="color:var(--warn)">${esc(ohAvg)} ${inr(av, 2)}</span> <span class="${sgn(vs)}">(${pct(vs)} ${vs >= 0 ? "above" : "below"})</span>`);
 }
 function paintOhlc() {
   const cv = $("#oc"), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
   cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
   const n = ohBars.length; if (!n) return;
   const padL = 6, padR = 58, padT = 8, padB = 20, volH = 0.18 * (H - padT - padB), ph = H - padT - padB - volH - 6;
-  let hi = Math.max(...ohBars.map(b => b[2])), lo = Math.min(...ohBars.map(b => b[3])); const pad = (hi - lo) * 0.05 || hi * 0.01; hi += pad; lo -= pad;
+  let hi = Math.max(...ohBars.map(b => b[2])), lo = Math.min(...ohBars.map(b => b[3]));
+  const av = ohBars.map(b => b[6]).filter(v => v != null); if (av.length) { hi = Math.max(hi, ...av); lo = Math.min(lo, ...av); } const pad = (hi - lo) * 0.05 || hi * 0.01; hi += pad; lo -= pad;
   const y = v => padT + (hi - v) / (hi - lo) * ph, cw = (W - padL - padR) / n, x = i => padL + (i + 0.5) * cw;
   const gain = css("--gain"), loss = css("--loss"), muted = css("--muted"), line = css("--line");
   g.font = "11px system-ui,sans-serif"; g.textBaseline = "middle"; g.lineWidth = 1;
@@ -396,6 +401,11 @@ function paintOhlc() {
     const t = y(Math.max(b[1], b[4])), h = Math.max(1, Math.abs(y(b[1]) - y(b[4]))); g.fillRect(x(i) - bw / 2, t, bw, h);
     g.globalAlpha = 0.35; g.fillRect(x(i) - bw / 2, base - b[5] / vmax * volH, bw, b[5] / vmax * volH); g.globalAlpha = 1;
   });
+  if (av.length) {   // moving average line
+    g.strokeStyle = css("--warn"); g.lineWidth = 2; g.beginPath(); let on = false;
+    ohBars.forEach((b, i) => { if (b[6] == null) { on = false; return; } if (!on) { g.moveTo(x(i), y(b[6])); on = true; } else g.lineTo(x(i), y(b[6])); });
+    g.stroke(); g.lineWidth = 1; g.fillStyle = css("--warn"); g.textBaseline = "top"; g.fillText("— " + ohAvg, padL + 4, padT);
+  }
   g.fillStyle = muted; g.textBaseline = "top"; const step = Math.max(1, Math.ceil(n / (W < 500 ? 3 : 6)));
   for (let i = 0; i < n; i += step) { g.textAlign = "center"; g.fillText(ohBars[i][0].slice(ohP === "M" ? 0 : 5), Math.min(Math.max(x(i), 24), W - padR - 10), H - padB + 4); }
   g.textAlign = "start";
@@ -403,9 +413,9 @@ function paintOhlc() {
 }
 function tableOhlc(all) {
   const rows = all.slice(-60).reverse();
-  $("#otbl").innerHTML = `<table><thead><tr><th class="l">Date</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Change</th><th>Volume</th></tr></thead><tbody>` +
+  $("#otbl").innerHTML = `<table><thead><tr><th class="l">Date</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Change</th><th>Volume</th><th>${esc(ohAvg || "Average")}</th></tr></thead><tbody>` +
     rows.map(b => { const i = all.indexOf(b), p = all[i - 1], c = p ? (b[4] / p[4] - 1) * 100 : null;
-      return `<tr><td class="l">${esc(b[0])}</td><td>${inr(b[1], 2)}</td><td>${inr(b[2], 2)}</td><td>${inr(b[3], 2)}</td><td>${inr(b[4], 2)}</td><td class="${c == null ? "" : sgn(c)}">${c == null ? "–" : pct(c)}</td><td>${Number(b[5]).toLocaleString("en-IN")}</td></tr>`; }).join("") + "</tbody></table>";
+      return `<tr><td class="l">${esc(b[0])}</td><td>${inr(b[1], 2)}</td><td>${inr(b[2], 2)}</td><td>${inr(b[3], 2)}</td><td>${inr(b[4], 2)}</td><td class="${c == null ? "" : sgn(c)}">${c == null ? "–" : pct(c)}</td><td>${Number(b[5]).toLocaleString("en-IN")}</td><td>${b[6] == null ? "–" : inr(b[6], 2) + ` <small class="${sgn(b[4] / b[6] - 1)}">${pct((b[4] / b[6] - 1) * 100)}</small>`}</td></tr>`; }).join("") + "</tbody></table>";
 }
 document.addEventListener("click", e => {
   const t = e.target.closest("[data-sym]"); if (t) { e.stopPropagation(); openOhlc(t.dataset.sym); return; }
@@ -432,11 +442,21 @@ function loadExtras() {
   const box = $("#extra"); if (!box) return;
   Promise.allSettled([getJson("analytics.json"), getJson("ranks.json")]).then(([a, r]) => {
     let h = "";
-    if (a.status === "fulfilled") h += excursionCard(a.value) + heatCard(a.value);
+    if (a.status === "fulfilled") h += trendCard(a.value) + excursionCard(a.value) + heatCard(a.value);
     else h += `<div class="card sec"><h2>Trade excursions and heat</h2><div class="muted">Not available yet. They appear after the next daily run (${esc(a.reason.message || a.reason)}).</div></div>`;
     h += r.status === "fulfilled" ? rankCard(r.value) : `<div class="card sec"><h2>Rank board</h2><div class="muted">Not available yet. It appears after the next daily run.</div></div>`;
     box.innerHTML = h;
   });
+}
+function trendCard(A) {
+  const t = A.trend || []; if (!t.length) return "";
+  const cell = (avg, v) => avg == null ? '<td class="muted">not enough history</td>' : `<td>${inr(avg, 2)}<br><small class="${sgn(v)}">${pct(v)} ${v >= 0 ? "above" : "below"}</small></td>`;
+  return `<div class="card sec"><h2>Trend check: close against its moving averages <span class="muted" style="font-weight:400">as of ${esc(A.asof)}</span></h2>
+    <div class="tblwrap"><table><thead><tr><th class="l">Stock</th><th>Close</th><th>200-day SMA<br><small class="muted">daily chart</small></th><th>50-week SMA<br><small class="muted">weekly chart</small></th><th>10-month SMA<br><small class="muted">monthly chart</small></th><th>Above all 3?</th></tr></thead><tbody>` +
+    t.map(x => { const ab = [x.vs_sma200d_pct, x.vs_sma50w_pct, x.vs_sma10m_pct], known = ab.filter(v => v != null), all3 = known.length === 3 && known.every(v => v >= 0);
+      return `<tr><td class="l"><b class="symlink" data-sym="${esc(x.symbol)}">${x.symbol === "NIFTY500" ? "Nifty 500" : esc(x.symbol)}</b></td><td>${inr(x.close, 2)}</td>${cell(x.sma200d, x.vs_sma200d_pct)}${cell(x.sma50w, x.vs_sma50w_pct)}${cell(x.sma10m, x.vs_sma10m_pct)}
+      <td>${known.length < 3 ? '<span class="muted">–</span>' : all3 ? '<span class="tag BUY">yes</span>' : `<span class="tag SELL">${known.filter(v => v < 0).length} below</span>`}</td></tr>`; }).join("") + `</tbody></table></div>
+    <div class="muted" style="font-size:12.5px;margin-top:6px">Simple averages of the close, stored daily so nothing is recalculated. They are information only: the frozen plan's own stock exit uses a weekly 200-day exponential average, a different line. Click a stock to see the line on its chart.</div></div>`;
 }
 function excursionCard(A) {
   const e = A.excursions || [], px = (p, pc, dt) => p == null ? "–" : `${inr(p, 2)}<br><small class="${sgn(pc)}">${pct(pc)}</small> <small class="muted">${esc((dt || "").slice(5))}</small>`;
