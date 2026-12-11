@@ -12,6 +12,9 @@ import numpy as np
 import pandas as pd
 
 COLS = ["date", "symbol", "open", "high", "low", "close", "adj_close", "volume"]
+OUTCOLS = COLS + ["sma200"]                    # sma200 = 200-day simple average of the close, stored with each daily bar
+SMA_D, SMA_W, SMA_M = 200, 50, 10              # daily chart: 200-day, weekly chart: 50-week, monthly chart: 10-month
+HISTORY_DAYS = 760                             # kept so the 50-week average exists for a full year of weekly bars
 INDEX_NAME = "NIFTY500"
 INDEX_TICKERS = ["^CRSLDX", "^NSEI"]          # Nifty 500, then Nifty 50 if Yahoo has no data for the first
 
@@ -69,22 +72,39 @@ def _clean(df, last_ok):
     return df[COLS]
 
 def write_months(folder, new):
-    """Upsert `new` into the monthly daily-files. Later rows win. Returns number of rows now stored for those months."""
+    """Upsert `new` into the monthly daily-files. Later rows win. Returns the list of months touched."""
     d = _odir(folder)
     new = new.copy(); new["ym"] = new["date"].dt.strftime("%Y-%m")
-    n = 0
+    touched = []
     for ym, part in new.groupby("ym"):
         path = os.path.join(d, f"daily_{ym}.csv")
+        part = part[COLS]
         if os.path.exists(path):
             old = pd.read_csv(path, dtype={"symbol": str}); old["date"] = pd.to_datetime(old["date"])
-            part = pd.concat([old, part[COLS]], ignore_index=True)
-        part = part[COLS].drop_duplicates(["date", "symbol"], keep="last").sort_values(["date", "symbol"])
+            part = pd.concat([old, part], ignore_index=True)
+        part = part.drop_duplicates(["date", "symbol"], keep="last").sort_values(["date", "symbol"])
+        part = part.reindex(columns=OUTCOLS)                 # sma200 is (re)filled by fill_sma right after
         tmp = path + ".tmp"
         part.assign(date=part["date"].dt.strftime("%Y-%m-%d")).to_csv(tmp, index=False, float_format="%.4f")
-        os.replace(tmp, path); n += len(part)
-    return n
+        os.replace(tmp, path); touched.append(ym)
+    return touched
 
-def capture(folder, symbols, last_ok, download=None, backfill_days=120, batch=100, now=None, log=print):
+def fill_sma(folder, months):
+    """Compute the 200-day average over the full stored history and save it with the bars of the given months."""
+    allb = read_all(folder)
+    if allb.empty:
+        return
+    allb["date"] = pd.to_datetime(allb["date"])
+    allb = allb.sort_values(["symbol", "date"])
+    allb["sma200"] = allb.groupby("symbol")["close"].transform(lambda x: x.rolling(SMA_D, min_periods=SMA_D).mean())
+    allb["ym"] = allb["date"].dt.strftime("%Y-%m")
+    for ym in months:
+        part = allb[allb["ym"] == ym].sort_values(["date", "symbol"])[OUTCOLS]
+        path = os.path.join(_odir(folder), f"daily_{ym}.csv"); tmp = path + ".tmp"
+        part.assign(date=part["date"].dt.strftime("%Y-%m-%d")).to_csv(tmp, index=False, float_format="%.4f")
+        os.replace(tmp, path)
+
+def capture(folder, symbols, last_ok, download=None, backfill_days=HISTORY_DAYS, batch=100, now=None, log=print):
     """Fetch and store daily OHLC for `symbols` and the index. Never raises: returns a summary dict."""
     download = download or default_download
     folder = os.path.abspath(folder)
@@ -93,6 +113,12 @@ def capture(folder, symbols, last_ok, download=None, backfill_days=120, batch=10
         last = last_stored_date(folder)
         end_ref = pd.Timestamp(last_ok) if last_ok is not None else pd.Timestamp.now().normalize()
         start = (last - pd.Timedelta(days=7)) if last is not None else end_ref - pd.Timedelta(days=backfill_days)
+        files = sorted(glob.glob(os.path.join(folder, "ohlc", "daily_*.csv")))
+        if last is not None and files:
+            first = pd.to_datetime(pd.read_csv(files[0], usecols=["date"])["date"]).min()
+            if first > end_ref - pd.Timedelta(days=backfill_days - 40):       # history too short for the long averages: fetch it once
+                start = end_ref - pd.Timedelta(days=backfill_days)
+                log(f"OHLC: stored history starts {first.date()}, fetching back to {start.date()} (one time)")
         res["start"] = str(start.date())
         syms = sorted(set(symbols))
         frames = []
@@ -120,7 +146,7 @@ def capture(folder, symbols, last_ok, download=None, backfill_days=120, batch=10
         res["rows"] = len(new)
         if new.empty:
             log("OHLC: no usable rows."); return res
-        write_months(folder, new)
+        fill_sma(folder, write_months(folder, new))
         build_calendars(folder)
         res.update(ok=True, last=str(new["date"].max().date()), n_symbols=int(new["symbol"].nunique()))
         log(f"OHLC: {len(new)} bars stored for {res['n_symbols']} symbols up to {res['last']}"
@@ -137,7 +163,8 @@ def _agg(df, key):
     return out
 
 def build_calendars(folder):
-    """Weekly (week ending Friday) and monthly bars from the stored daily bars."""
+    """Weekly (week ending Friday) and monthly bars from the stored daily bars, each with its own moving average:
+    weekly gets the 50-week average, monthly the 10-month average. Also writes sma_latest.csv (one row per stock)."""
     df = read_all(folder)
     if df.empty:
         return
@@ -147,17 +174,30 @@ def build_calendars(folder):
     last = df["date"].max()
     w = _agg(df, "week"); w["week_end"] = w["week"].str.split("/").str[1]
     w["complete"] = pd.to_datetime(w["week_end"]) <= last.normalize()
-    w = w.drop(columns=["week"]).rename(columns={"week_end": "week_ending"})
-    w = w[["week_ending", "symbol", "open", "high", "low", "close", "adj_close", "volume", "first_day", "last_day", "days", "complete"]]
-    m = _agg(df, "month")
+    w = w.drop(columns=["week"]).rename(columns={"week_end": "week_ending"}).sort_values(["symbol", "week_ending"])
+    w["sma50"] = w.groupby("symbol")["close"].transform(lambda x: x.rolling(SMA_W, min_periods=SMA_W).mean())
+    w = w[["week_ending", "symbol", "open", "high", "low", "close", "adj_close", "volume", "sma50", "first_day", "last_day", "days", "complete"]]
+    m = _agg(df, "month").sort_values(["symbol", "month"])
     m["complete"] = (pd.PeriodIndex(m["month"], freq="M").end_time.normalize() < last)
-    m = m[["month", "symbol", "open", "high", "low", "close", "adj_close", "volume", "first_day", "last_day", "days", "complete"]]
+    m["sma10"] = m.groupby("symbol")["close"].transform(lambda x: x.rolling(SMA_M, min_periods=SMA_M).mean())
+    m = m[["month", "symbol", "open", "high", "low", "close", "adj_close", "volume", "sma10", "first_day", "last_day", "days", "complete"]]
     d = _odir(folder)
     for name, t in (("weekly.csv", w), ("monthly.csv", m)):
         t = t.copy()
         for c in ("first_day", "last_day"):
             t[c] = t[c].dt.strftime("%Y-%m-%d")
         t.sort_values([t.columns[0], "symbol"]).to_csv(os.path.join(d, name), index=False, float_format="%.4f")
+    # latest snapshot: where each stock's last close sits against its three averages
+    dd = df.sort_values(["symbol", "date"])
+    dd["sma200"] = dd.groupby("symbol")["close"].transform(lambda x: x.rolling(SMA_D, min_periods=SMA_D).mean())
+    L = dd.groupby("symbol").tail(1).set_index("symbol")[["date", "close", "sma200"]]
+    L["sma50w"] = w.groupby("symbol")["sma50"].last()
+    L["sma10m"] = m.groupby("symbol")["sma10"].last()
+    for col, nm in (("sma200", "vs_sma200d_pct"), ("sma50w", "vs_sma50w_pct"), ("sma10m", "vs_sma10m_pct")):
+        L[nm] = (L["close"] / L[col] - 1) * 100
+    L = L.rename(columns={"sma200": "sma200d"}).reset_index()
+    L["date"] = L["date"].dt.strftime("%Y-%m-%d")
+    L.to_csv(os.path.join(d, "sma_latest.csv"), index=False, float_format="%.4f")
 
 def focus_symbols(folder):
     """Stocks the dashboard lets you click on: holdings, anything ever traded, the latest picks, and the index."""
@@ -189,8 +229,16 @@ def focus_symbols(folder):
         pass
     return s
 
-def export_json(folder, docs_dir, extra=(), bars=300, log=print):
-    """Write docs/ohlc.json (compact: [date,o,h,l,c,v]) for the clickable stocks. Never raises."""
+def _num(v, nd=2):
+    try:
+        v = float(v)
+        return round(v, nd) if np.isfinite(v) else None
+    except Exception:
+        return None
+
+def export_json(folder, docs_dir, extra=(), bars=260, weeks=104, months=36, log=print):
+    """Write docs/ohlc.json for the clickable stocks: daily bars with the 200-day average, weekly bars with the
+    50-week average, monthly bars with the 10-month average. Rows: [date,o,h,l,c,volume,average]. Never raises."""
     try:
         if not os.path.isdir(docs_dir):
             return False
@@ -198,15 +246,30 @@ def export_json(folder, docs_dir, extra=(), bars=300, log=print):
         if df.empty:
             return False
         want = focus_symbols(folder) | set(extra)
-        df = df[df["symbol"].isin(want)]
+        df = df[df["symbol"].isin(want)].copy()
         df["date"] = pd.to_datetime(df["date"])
+        if "sma200" not in df:
+            df["sma200"] = np.nan
+        wk = mo = None
+        try:
+            wk = pd.read_csv(os.path.join(folder, "ohlc", "weekly.csv"), dtype={"symbol": str}); wk = wk[wk["symbol"].isin(want)]
+            mo = pd.read_csv(os.path.join(folder, "ohlc", "monthly.csv"), dtype={"symbol": str}); mo = mo[mo["symbol"].isin(want)]
+        except Exception:
+            pass
         out = {}
         for s, g in df.sort_values("date").groupby("symbol"):
             g = g.tail(bars)
-            out[s] = [[d.strftime("%Y-%m-%d"), round(o, 2), round(h, 2), round(l, 2), round(c, 2), int(v) if np.isfinite(v) else 0]
-                      for d, o, h, l, c, v in zip(g["date"], g["open"], g["high"], g["low"], g["close"], g["volume"])]
+            e = {"d": [[d.strftime("%Y-%m-%d"), _num(o), _num(h), _num(l), _num(c), int(v) if np.isfinite(v) else 0, _num(a)]
+                       for d, o, h, l, c, v, a in zip(g["date"], g["open"], g["high"], g["low"], g["close"], g["volume"], g["sma200"])]}
+            if wk is not None:
+                x = wk[wk["symbol"] == s].sort_values("last_day").tail(weeks)
+                e["w"] = [[r.last_day, _num(r.open), _num(r.high), _num(r.low), _num(r.close), int(r.volume) if np.isfinite(r.volume) else 0, _num(r.sma50)] for r in x.itertuples()]
+            if mo is not None:
+                x = mo[mo["symbol"] == s].sort_values("month").tail(months)
+                e["m"] = [[r.last_day, _num(r.open), _num(r.high), _num(r.low), _num(r.close), int(r.volume) if np.isfinite(r.volume) else 0, _num(r.sma10)] for r in x.itertuples()]
+            out[s] = e
         payload = {"asof": str(df["date"].max().date()), "updated_at": pd.Timestamp.now(tz="Asia/Kolkata").strftime("%Y-%m-%d %H:%M IST"),
-                   "index": INDEX_NAME, "symbols": out}
+                   "index": INDEX_NAME, "avg": {"D": "SMA 200 (days)", "W": "SMA 50 (weeks)", "M": "SMA 10 (months)"}, "symbols": out}
         path = os.path.join(docs_dir, "ohlc.json"); tmp = path + ".tmp"
         with open(tmp, "w") as fh:
             json.dump(payload, fh, allow_nan=False, separators=(",", ":"))

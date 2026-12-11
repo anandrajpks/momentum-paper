@@ -136,7 +136,18 @@ def build(folder, docs_dir, log=print):
         bars = {s: g.sort_values("date").reset_index(drop=True) for s, g in df.groupby("symbol")}
         dash = json.load(open(os.path.join(folder, "dashboard.json")))
         h, corr, sectors = heat(folder, bars, dash)
-        payload = dict(asof=str(df["date"].max().date()), updated_at=pd.Timestamp.now(tz="Asia/Kolkata").strftime("%Y-%m-%d %H:%M IST"),
+        trend = []
+        try:
+            L = pd.read_csv(os.path.join(folder, "ohlc", "sma_latest.csv")).set_index("symbol")
+            for hh in dash.get("holdings", []):
+                if hh["symbol"] in L.index:
+                    r = L.loc[hh["symbol"]]
+                    trend.append({k: _f(r[k], 2) for k in ("close", "sma200d", "vs_sma200d_pct", "sma50w", "vs_sma50w_pct", "sma10m", "vs_sma10m_pct")} | {"symbol": hh["symbol"]})
+            if "NIFTY500" in L.index:
+                r = L.loc["NIFTY500"]; trend.append({k: _f(r[k], 2) for k in ("close", "sma200d", "vs_sma200d_pct", "sma50w", "vs_sma50w_pct", "sma10m", "vs_sma10m_pct")} | {"symbol": "NIFTY500"})
+        except Exception:
+            pass
+        payload = dict(trend=trend, asof=str(df["date"].max().date()), updated_at=pd.Timestamp.now(tz="Asia/Kolkata").strftime("%Y-%m-%d %H:%M IST"),
                        excursions=excursions(folder, bars), heat=h, corr=corr, sectors=sectors)
         path = os.path.join(docs_dir, "analytics.json"); tmp = path + ".tmp"
         with open(tmp, "w") as fh:
