@@ -138,13 +138,13 @@ def build(folder, docs_dir, log=print):
         h, corr, sectors = heat(folder, bars, dash)
         trend = []
         try:
-            L = pd.read_csv(os.path.join(folder, "ohlc", "sma_latest.csv")).set_index("symbol")
+            L = pd.read_csv(os.path.join(folder, "ohlc", "ema_latest.csv")).set_index("symbol")
             for hh in dash.get("holdings", []):
                 if hh["symbol"] in L.index:
                     r = L.loc[hh["symbol"]]
-                    trend.append({k: _f(r[k], 2) for k in ("close", "sma200d", "vs_sma200d_pct", "sma50w", "vs_sma50w_pct", "sma10m", "vs_sma10m_pct")} | {"symbol": hh["symbol"]})
+                    trend.append({k: _f(r[k], 2) for k in ("close", "ema200d", "vs_ema200d_pct", "ema50w", "vs_ema50w_pct", "ema10m", "vs_ema10m_pct")} | {"symbol": hh["symbol"]})
             if "NIFTY500" in L.index:
-                r = L.loc["NIFTY500"]; trend.append({k: _f(r[k], 2) for k in ("close", "sma200d", "vs_sma200d_pct", "sma50w", "vs_sma50w_pct", "sma10m", "vs_sma10m_pct")} | {"symbol": "NIFTY500"})
+                r = L.loc["NIFTY500"]; trend.append({k: _f(r[k], 2) for k in ("close", "ema200d", "vs_ema200d_pct", "ema50w", "vs_ema50w_pct", "ema10m", "vs_ema10m_pct")} | {"symbol": "NIFTY500"})
         except Exception:
             pass
         payload = dict(trend=trend, asof=str(df["date"].max().date()), updated_at=pd.Timestamp.now(tz="Asia/Kolkata").strftime("%Y-%m-%d %H:%M IST"),
