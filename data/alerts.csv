@@ -13,3 +13,6 @@ date,run_id,level,kind,text
 2026-12-10,20261211-231951,REVIEW,UNEXPLAINED REVISION,GLAND: yesterday's stored close 3442.00 now reads 3368.40 (x1.022); not a clean split ratio. Quantity NOT changed: check by hand.
 2026-12-10,20261211-231951,REVIEW,UNEXPLAINED REVISION,NYKAA: yesterday's stored close 379.70 now reads 370.10 (x1.026); not a clean split ratio. Quantity NOT changed: check by hand.
 2026-12-10,20261211-231951,WARNING,STALE PRICES,"prices end 2026-12-10 but the last close should be 2026-12-11 (a holiday, or Yahoo has not published yet). Run again later."
+2026-12-10,20261211-232627,REVIEW,UNEXPLAINED REVISION,GLAND: yesterday's stored close 3442.00 now reads 3368.40 (x1.022); not a clean split ratio. Quantity NOT changed: check by hand.
+2026-12-10,20261211-232627,REVIEW,UNEXPLAINED REVISION,NYKAA: yesterday's stored close 379.70 now reads 370.10 (x1.026); not a clean split ratio. Quantity NOT changed: check by hand.
+2026-12-10,20261211-232627,WARNING,STALE PRICES,"prices end 2026-12-10 but the last close should be 2026-12-11 (a holiday, or Yahoo has not published yet). Run again later."
