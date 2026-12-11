@@ -67,9 +67,25 @@ tr.why td{white-space:normal;text-align:left;background:var(--bg);color:var(--mu
 .err{padding:30px;text-align:center;color:var(--muted)}
 footer{color:var(--muted);font-size:12px;margin:18px 0 8px}
 .sec{margin-bottom:12px}
+
+.cmp{font-size:13px;cursor:pointer} .bar{height:10px;border-radius:5px;background:var(--accent)} .hm td{text-align:center;padding:4px 6px;font-size:11.5px;min-width:34px} .kv{display:flex;gap:18px;flex-wrap:wrap;margin:6px 0 10px} .kv div{min-width:110px} .kv b{display:block;font-size:18px} .kv small{color:var(--muted)}
+.symlink{cursor:pointer;border-bottom:1px dotted var(--accent);color:var(--accent)}
+.tile{cursor:pointer}
+#ohlcM{position:fixed;inset:0;background:rgba(10,14,22,.55);display:none;align-items:flex-start;justify-content:center;z-index:50;overflow:auto;padding:16px}
+#ohlcM.on{display:flex}
+#ohlcM .box{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:14px;width:min(960px,100%);padding:14px 16px}
+#ohlcM .hd{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+#ohlcM h3{margin:0;font-size:18px} #ohlcM select,#ohlcM button{font:inherit;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:4px 10px;cursor:pointer}
+#ohlcM button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+#ohlcM .sp{flex:1}
+#oc{width:100%;height:340px;display:block;touch-action:none}
+#oread{font-size:13px;min-height:20px;margin:6px 0;font-variant-numeric:tabular-nums}
+#otbl{max-height:260px;overflow:auto;margin-top:6px}
+#otbl table{font-size:12.5px}
 </style>
 </head>
 <body>
+<div id="ohlcM"><div class="box"><div class="hd"><h3 id="oname"></h3><select id="osym"></select><span id="operiod"><button data-p="D" class="on">Daily</button> <button data-p="W">Weekly</button> <button data-p="M">Monthly</button></span><span class="sp"></span><button id="oclose">Close ✕</button></div><div id="oread" class="muted"></div><canvas id="oc"></canvas><div id="otbl"></div><div class="muted" id="onote" style="font-size:12px;margin-top:6px"></div></div></div>
 <div class="wrap" id="app"><div class="err" id="loading">Loading dashboard data…</div></div>
 
 <script>
@@ -118,7 +134,7 @@ function render() {
       <span class="chip ${m.gate_on ? "on" : "off"}">Market gate ${m.gate_on ? "ON" : "OFF"}</span>
       ${m.stopped ? '<span class="chip bad">STOPPED</span>' : ""}
       <span class="chip ${lvl ? (lvl.startsWith("STOP") ? "bad" : "warn") : "on"}">${lvl ? "Level: " + esc(lvl) : "No fall level hit"}</span>
-      <button id="reload">Refresh</button>
+      <button id="reload">Refresh</button> <button data-sym="NIFTY500" title="Nifty 500 daily OHLC">Nifty 500 chart</button>
     </div>
   </header>
   ${m.stopped ? '<div class="banner">STOP level crossed: no buy orders are being made and the money is in the liquid fund. Restart only under the restart rule: gate ON and your written review. After the -40% hard stop, wait at least 6 months.</div>' : ""}
@@ -131,6 +147,7 @@ function render() {
   <div class="grid2">
     <div class="card"><h2>Portfolio value
       <span class="seg" id="viewseg"><button data-v="D">Daily</button><button data-v="W">Weekly</button><button data-v="M">Monthly</button></span></h2>
+      <label class="cmp"><input type="checkbox" id="cmpOn"> Compare with Nifty 500 <span class="muted">(both start at 100)</span></label> <span id="cmpNote" class="muted"></span>
       <div class="chartbox"><canvas id="cValue"></canvas></div>
       <h2 style="margin-top:14px" id="pnlTitle">Gain / loss</h2>
       <div class="chartbox sm"><canvas id="cPnl"></canvas></div>
@@ -144,6 +161,8 @@ function render() {
 
   <div class="card sec"><h2>Holdings <span class="muted" style="font-weight:400">tap a row for why it was bought</span></h2>
     <div class="tblwrap"><table id="tHold"></table></div></div>
+
+  <div id="extra"></div>
 
   <div class="card sec"><h2>Orders waiting for the next close</h2><div id="pending"></div></div>
 
@@ -168,7 +187,7 @@ function render() {
   $("#reload").onclick = () => { $("#app").innerHTML = '<div class="err">Loading…</div>'; load(); };
   for (const [id, attr, setter] of [["#viewseg", "v", v => view = v], ["#mapseg", "p", p => mapPeriod = p], ["#tfseg", "t", t => tradeFilter = t]])
     $(id).querySelectorAll("button").forEach(b => b.onclick = () => { setter(b.dataset[attr]); paint(); });
-  paint();
+  paint(); loadExtras();
   window.onresize = () => drawMap();
 }
 
@@ -183,14 +202,41 @@ function paint() {
 function mkChart(id, cfg) { if (charts[id]) charts[id].destroy(); charts[id] = new Chart($("#" + id), cfg); }
 const axisOpts = () => ({ ticks: { color: css("--muted"), maxTicksLimit: window.innerWidth < 600 ? 4 : 7, maxRotation: 0 }, grid: { color: css("--line") } });
 
+let cmpOn = false; try { cmpOn = localStorage.getItem("cmpOn") === "1"; } catch (e) {}
+function indexMap() { const b = OH && OH.symbols && OH.symbols[OH.index]; return b ? Object.fromEntries(b.map(r => [r[0], r[4]])) : null; }
 function drawValue() {
   const d = DATA, s = sample(d.series, view), labels = s.map(r => r.date);
+  const cb = $("#cmpOn"); cb.checked = cmpOn;
+  cb.onchange = () => { cmpOn = cb.checked; try { localStorage.setItem("cmpOn", cmpOn ? "1" : "0"); } catch (e) {} drawValue(); };
+  if (cmpOn) { loadOhlc().then(() => drawCompare(s, labels), e => { $("#cmpNote").textContent = "Index data not available yet (" + (e.message || e) + ")"; drawPlain(s, labels); }); return; }
+  $("#cmpNote").textContent = ""; drawPlain(s, labels);
+}
+function drawCompare(s, labels) {
+  const im = indexMap(); if (!im) { $("#cmpNote").textContent = "Nifty 500 history is not stored yet. It appears after the next daily run."; return drawPlain(s, labels); }
+  const all = DATA.series, dates = Object.keys(im).sort(), at = dt => { let v = null; for (const k of dates) { if (k <= dt) v = im[k]; else break; } return v; };
+  const d0 = all[0].date, b0 = at(d0); if (b0 == null) { $("#cmpNote").textContent = "Nifty 500 data does not reach back to the start date."; return drawPlain(s, labels); }
+  const paper = s.map(r => r.value / all[0].value * 100), idx = s.map(r => { const v = at(r.date); return v == null ? null : v / b0 * 100; });
+  const lp = paper.at(-1), li = idx.at(-1);
+  $("#cmpNote").innerHTML = `Paper <b class="${sgn(lp - 100)}">${pct(lp - 100)}</b> · Nifty 500 <b class="${sgn(li - 100)}">${pct(li - 100)}</b> · difference <b class="${sgn(lp - li)}">${pct(lp - li)}</b> since ${esc(d0)}`;
+  const ds = [{ label: "Paper strategy", data: paper, borderColor: css("--accent"), backgroundColor: css("--accent") + "22", fill: false, tension: .15, pointRadius: s.length < 40 ? 3 : 0, borderWidth: 2 },
+              { label: "Nifty 500", data: idx, borderColor: css("--warn"), pointRadius: s.length < 40 ? 3 : 0, borderWidth: 2, fill: false, tension: .15 }];
+  mkChart("cValue", { type: "line", data: { labels, datasets: ds }, options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+    plugins: { legend: { labels: { color: css("--muted"), boxWidth: 14 } }, tooltip: { callbacks: { label: c => c.dataset.label + ": " + c.parsed.y.toFixed(2) + " (" + pct(c.parsed.y - 100) + ")" } } },
+    scales: { x: axisOpts(), y: { ...axisOpts(), ticks: { color: css("--muted"), callback: v => v.toFixed(Math.abs(v - 100) < 5 ? 1 : 0) } } } } });
+  drawPnl(s, labels);
+}
+function drawPlain(s, labels) {
+  const d = DATA;
   const modelMap = Object.fromEntries((d.model || []).map(r => [r.date, r.value]));
   const ds = [{ label: "Paper", data: s.map(r => r.value), borderColor: css("--accent"), backgroundColor: css("--accent") + "22", fill: true, tension: .15, pointRadius: s.length < 40 ? 3 : 0, borderWidth: 2 }];
   if (d.model && d.model.length) ds.push({ label: "Backtest model", data: s.map(r => modelMap[r.date] ?? null), borderColor: css("--muted"), borderDash: [5, 4], pointRadius: 0, borderWidth: 1.4, fill: false });
   mkChart("cValue", { type: "line", data: { labels, datasets: ds }, options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
     plugins: { legend: { labels: { color: css("--muted"), boxWidth: 14 } }, tooltip: { callbacks: { label: c => c.dataset.label + ": " + inr(c.parsed.y, 0) } } },
     scales: { x: axisOpts(), y: { ...axisOpts(), ticks: { color: css("--muted"), callback: v => inr(v) } } } } });
+  drawPnl(s, labels);
+}
+function drawPnl(s, labels) {
+  const d = DATA;
   // gain / loss per period
   const base = d.meta.account, vals = s.map(r => r.value);
   const pnl = vals.map((v, i) => v - (i ? vals[i - 1] : (view === "D" ? v : base)));
@@ -233,7 +279,7 @@ function drawMap() {
   const W = box.clientWidth, H = box.clientHeight;
   if (!items.length) { box.innerHTML = '<div class="err">No holdings: all money is in the liquid fund</div>'; return; }
   const scale = Math.max(2, ...hs.map(h => Math.abs(h[pk] || 0)));
-  box.innerHTML = squarify(items, 0, 0, W, H).map(t => `<div class="tile" title="${esc(t.sym)}  ${t.cash ? inr(t.v) : pct(t.p) + " · " + money(t.pnl) + " · value " + inr(t.v)}"
+  box.innerHTML = squarify(items, 0, 0, W, H).map(t => `<div class="tile" data-sym="${t.cash ? "" : esc(t.sym)}" title="${esc(t.sym)}  ${t.cash ? inr(t.v) : pct(t.p) + " · " + money(t.pnl) + " · value " + inr(t.v)}"
     style="left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;background:${t.cash ? css("--neutral") : tileColor(t.p, scale)};${t.cash ? "color:var(--text)" : ""}">
     <b>${esc(t.sym)}</b>${t.w > 60 && t.h > 40 ? `<span>${t.cash ? inr(t.v) : pct(t.p)}</span>` : ""}${t.w > 80 && t.h > 62 && !t.cash ? `<span>${money(t.pnl)}</span>` : ""}</div>`).join("");
 }
@@ -241,7 +287,7 @@ function drawMap() {
 function drawHold() {
   const hs = DATA.holdings, cell = (p, a) => `<td class="${sgn(a)}">${money(a)}<br><small>${pct(p)}</small></td>`;
   $("#tHold").innerHTML = `<thead><tr><th>Stock</th><th>Qty</th><th>Avg cost</th><th>Last</th><th>Value</th><th>Weight</th><th>Today</th><th>Week</th><th>Month</th><th>Since buy</th></tr></thead><tbody>` +
-    (hs.length ? hs.map((h, i) => `<tr class="click" data-i="${i}"><td><b>${esc(h.symbol)}</b><br><small class="muted">${esc(h.sector)}</small></td><td>${h.qty}</td><td>${inr(h.avg_cost, 2)}</td><td>${inr(h.last, 2)}</td><td>${inr(h.value)}</td><td>${h.weight.toFixed(1)}%</td>
+    (hs.length ? hs.map((h, i) => `<tr class="click" data-i="${i}"><td><b class="symlink" data-sym="${esc(h.symbol)}" title="Click for daily OHLC">${esc(h.symbol)}</b><br><small class="muted">${esc(h.sector)}</small></td><td>${h.qty}</td><td>${inr(h.avg_cost, 2)}</td><td>${inr(h.last, 2)}</td><td>${inr(h.value)}</td><td>${h.weight.toFixed(1)}%</td>
       ${cell(h.day_pct, h.day_pnl)}${cell(h.week_pct, h.week_pnl)}${cell(h.month_pct, h.month_pnl)}${cell(h.total_pct, h.total_pnl)}</tr>
       <tr class="why" id="why${i}" hidden><td colspan="10"><b>Why bought (${esc(h.first_buy)}):</b> ${esc(h.reason) || "–"}</td></tr>`).join("") : `<tr><td colspan="10" class="muted">No holdings: all money is in the liquid fund.</td></tr>`) + "</tbody>";
   $("#tHold").querySelectorAll("tr.click").forEach(r => r.onclick = () => { const w = $("#why" + r.dataset.i); w.hidden = !w.hidden; });
@@ -250,14 +296,14 @@ function drawHold() {
 function drawPending() {
   const p = DATA.pending;
   $("#pending").innerHTML = p.length ? `<div class="muted" style="margin-bottom:6px">Made from the signal of ${esc(p[0].signal_date)}; filled at the close of the next trading day.</div>` +
-    p.map(o => `<div class="row"><span class="tag ${o.side}">${o.side}</span><div><b>${o.qty} × ${esc(o.symbol)}</b> <span class="muted">(signal close ${inr(o.signal_close, 2)})</span><br><span class="muted">${esc(o.reason)}</span></div></div>`).join("")
+    p.map(o => `<div class="row"><span class="tag ${o.side}">${o.side}</span><div><b>${o.qty} × <span class="symlink" data-sym="${esc(o.symbol)}">${esc(o.symbol)}</span></b> <span class="muted">(signal close ${inr(o.signal_close, 2)})</span><br><span class="muted">${esc(o.reason)}</span></div></div>`).join("")
     : '<div class="muted">None. The next orders appear on the last trading day of the week or month.</div>';
 }
 
 function drawTrades() {
   const t = DATA.trades.filter(x => tradeFilter === "ALL" || x.side === tradeFilter);
   $("#tTrades").innerHTML = `<thead><tr><th>Date</th><th></th><th class="l">Stock</th><th>Qty</th><th>Price</th><th>Amount</th><th>Charges</th><th>Realised P&amp;L</th><th class="l">Reason</th></tr></thead><tbody>` +
-    (t.length ? t.map(x => `<tr><td>${esc(x.date)}</td><td><span class="tag ${x.type === "FILL" ? x.side : x.type}">${x.type === "FILL" ? x.side : x.type.replace("_", " ")}</span></td><td class="l"><b>${esc(x.symbol)}</b></td><td>${x.qty}</td><td>${inr(x.price, 2)}</td><td>${inr(x.gross, 0)}</td><td>${inr(x.charges, 2)}</td>
+    (t.length ? t.map(x => `<tr><td>${esc(x.date)}</td><td><span class="tag ${x.type === "FILL" ? x.side : x.type}">${x.type === "FILL" ? x.side : x.type.replace("_", " ")}</span></td><td class="l"><b class="symlink" data-sym="${esc(x.symbol)}">${esc(x.symbol)}</b></td><td>${x.qty}</td><td>${inr(x.price, 2)}</td><td>${inr(x.gross, 0)}</td><td>${inr(x.charges, 2)}</td>
       <td class="${sgn(x.realised_pnl || 0)}">${x.realised_pnl == null ? "–" : money(x.realised_pnl) + (x.realised_pct == null ? "" : " (" + pct(x.realised_pct, 1) + ")")}</td><td class="reason">${x.rank ? "<b>Rank " + x.rank + ".</b> " : ""}${esc(x.reason)}</td></tr>`).join("")
       : '<tr><td colspan="9" class="muted">No trades yet.</td></tr>') + "</tbody>";
 }
@@ -287,6 +333,157 @@ function drawCmp() {
 
 load();
 setInterval(() => { if (!document.hidden) load(); }, 15 * 60 * 1000);
+
+// ================= OHLC panel (click any stock) =================
+let OH = null, ohP = "D", ohSym = null, ohBars = [], ohHover = -1;
+function loadOhlc() {
+  if (OH) return Promise.resolve(OH);
+  return fetch("ohlc.json?t=" + Date.now()).then(r => { if (!r.ok) throw new Error("ohlc.json not found yet (it appears after the next daily run)"); return r.json(); }).then(j => (OH = j));
+}
+function aggBars(bars, mode) {   // bars: [date,o,h,l,c,v]
+  if (mode === "D") return bars;
+  const key = d => { const t = new Date(d + "T00:00:00Z");
+    if (mode === "M") return d.slice(0, 7);
+    const day = t.getUTCDay(), add = (5 - day + 7) % 7; t.setUTCDate(t.getUTCDate() + add); return t.toISOString().slice(0, 10); };   // week ending Friday
+  const out = []; let cur = null, k = null;
+  for (const b of bars) { const kk = key(b[0]);
+    if (kk !== k) { cur = [b[0], b[1], b[2], b[3], b[4], b[5]]; k = kk; out.push(cur); }
+    else { cur[2] = Math.max(cur[2], b[2]); cur[3] = Math.min(cur[3], b[3]); cur[4] = b[4]; cur[5] += b[5]; cur[0] = b[0]; } }
+  return out;
+}
+function openOhlc(sym) {
+  if (!sym || sym === "Liquid fund") return;
+  $("#ohlcM").classList.add("on"); document.body.style.overflow = "hidden";
+  $("#oname").textContent = sym; $("#oread").textContent = "Loading…";
+  loadOhlc().then(() => { ohSym = sym; fillSel(); drawOhlc(); })
+    .catch(e => { $("#oread").textContent = String(e.message || e); $("#otbl").innerHTML = ""; });
+}
+function closeOhlc() { $("#ohlcM").classList.remove("on"); document.body.style.overflow = ""; }
+function fillSel() {
+  const names = Object.keys(OH.symbols).sort((a, b) => a === OH.index ? -1 : b === OH.index ? 1 : a.localeCompare(b));
+  if (ohSym && !OH.symbols[ohSym]) names.unshift(ohSym);
+  $("#osym").innerHTML = names.map(n => `<option value="${esc(n)}"${n === ohSym ? " selected" : ""}>${n === OH.index ? "Nifty 500 (index)" : esc(n)}</option>`).join("");
+}
+function drawOhlc() {
+  const raw = OH.symbols[ohSym];
+  $("#oname").textContent = ohSym === OH.index ? "Nifty 500 (index)" : ohSym;
+  $("#operiod").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.p === ohP));
+  if (!raw || !raw.length) { $("#oread").textContent = "No OHLC stored yet for " + ohSym + "."; $("#otbl").innerHTML = ""; ohBars = []; const c = $("#oc"); c.getContext("2d").clearRect(0, 0, c.width, c.height); return; }
+  const all = aggBars(raw, ohP), show = ohP === "D" ? 90 : ohP === "W" ? 52 : 24;
+  ohBars = all.slice(-show); ohHover = -1;
+  $("#onote").textContent = `Data as of ${OH.asof} (updated ${OH.updated_at}). Prices are raw closes from Yahoo Finance; ${ohP === "D" ? "last 90 days shown, up to 300 stored here" : ohP === "W" ? "weeks end on Friday, built from the daily bars" : "calendar months built from the daily bars"}. The last ${ohP === "W" ? "week" : ohP === "M" ? "month" : "bar"} may still be in progress.`;
+  readout(ohBars.length - 1); paintOhlc(); tableOhlc(all);
+}
+function readout(i) {
+  const b = ohBars[i]; if (!b) return; const p = ohBars[i - 1], chg = p ? (b[4] / p[4] - 1) * 100 : null;
+  $("#oread").innerHTML = `<b>${esc(b[0])}</b> &nbsp; O ${inr(b[1], 2)} &nbsp; H ${inr(b[2], 2)} &nbsp; L ${inr(b[3], 2)} &nbsp; C <b>${inr(b[4], 2)}</b> &nbsp; Vol ${Number(b[5]).toLocaleString("en-IN")}` +
+    (chg == null ? "" : ` &nbsp; <span class="${sgn(chg)}">${pct(chg)}</span>`);
+}
+function paintOhlc() {
+  const cv = $("#oc"), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  const n = ohBars.length; if (!n) return;
+  const padL = 6, padR = 58, padT = 8, padB = 20, volH = 0.18 * (H - padT - padB), ph = H - padT - padB - volH - 6;
+  let hi = Math.max(...ohBars.map(b => b[2])), lo = Math.min(...ohBars.map(b => b[3])); const pad = (hi - lo) * 0.05 || hi * 0.01; hi += pad; lo -= pad;
+  const y = v => padT + (hi - v) / (hi - lo) * ph, cw = (W - padL - padR) / n, x = i => padL + (i + 0.5) * cw;
+  const gain = css("--gain"), loss = css("--loss"), muted = css("--muted"), line = css("--line");
+  g.font = "11px system-ui,sans-serif"; g.textBaseline = "middle"; g.lineWidth = 1;
+  for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4, yy = y(v); g.strokeStyle = line; g.beginPath(); g.moveTo(padL, yy); g.lineTo(W - padR, yy); g.stroke(); g.fillStyle = muted; g.fillText(v.toLocaleString("en-IN", { maximumFractionDigits: v < 100 ? 2 : 0 }), W - padR + 4, yy); }
+  const vmax = Math.max(...ohBars.map(b => b[5])) || 1, base = H - padB;
+  ohBars.forEach((b, i) => {
+    const up = b[4] >= b[1], col = up ? gain : loss, bw = Math.max(1, Math.min(cw * 0.7, 14));
+    g.strokeStyle = col; g.fillStyle = col; g.beginPath(); g.moveTo(x(i), y(b[2])); g.lineTo(x(i), y(b[3])); g.stroke();
+    const t = y(Math.max(b[1], b[4])), h = Math.max(1, Math.abs(y(b[1]) - y(b[4]))); g.fillRect(x(i) - bw / 2, t, bw, h);
+    g.globalAlpha = 0.35; g.fillRect(x(i) - bw / 2, base - b[5] / vmax * volH, bw, b[5] / vmax * volH); g.globalAlpha = 1;
+  });
+  g.fillStyle = muted; g.textBaseline = "top"; const step = Math.max(1, Math.ceil(n / (W < 500 ? 3 : 6)));
+  for (let i = 0; i < n; i += step) { g.textAlign = "center"; g.fillText(ohBars[i][0].slice(ohP === "M" ? 0 : 5), Math.min(Math.max(x(i), 24), W - padR - 10), H - padB + 4); }
+  g.textAlign = "start";
+  if (ohHover >= 0) { g.strokeStyle = muted; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(x(ohHover), padT); g.lineTo(x(ohHover), base); g.stroke(); g.setLineDash([]); }
+}
+function tableOhlc(all) {
+  const rows = all.slice(-60).reverse();
+  $("#otbl").innerHTML = `<table><thead><tr><th class="l">Date</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Change</th><th>Volume</th></tr></thead><tbody>` +
+    rows.map(b => { const i = all.indexOf(b), p = all[i - 1], c = p ? (b[4] / p[4] - 1) * 100 : null;
+      return `<tr><td class="l">${esc(b[0])}</td><td>${inr(b[1], 2)}</td><td>${inr(b[2], 2)}</td><td>${inr(b[3], 2)}</td><td>${inr(b[4], 2)}</td><td class="${c == null ? "" : sgn(c)}">${c == null ? "–" : pct(c)}</td><td>${Number(b[5]).toLocaleString("en-IN")}</td></tr>`; }).join("") + "</tbody></table>";
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-sym]"); if (t) { e.stopPropagation(); openOhlc(t.dataset.sym); return; }
+  if (e.target.id === "ohlcM" || e.target.id === "oclose") closeOhlc();
+}, true);
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeOhlc(); });
+$("#osym").onchange = e => { ohSym = e.target.value; drawOhlc(); };
+$("#operiod").onclick = e => { const p = e.target.dataset && e.target.dataset.p; if (p) { ohP = p; drawOhlc(); } };
+(() => { const cv = $("#oc"); const mv = ev => { const r = cv.getBoundingClientRect(), n = ohBars.length; if (!n) return;
+    const i = Math.min(n - 1, Math.max(0, Math.floor((ev.clientX - r.left - 6) / ((r.width - 64) / n)))); if (i !== ohHover) { ohHover = i; readout(i); paintOhlc(); } };
+  cv.addEventListener("pointermove", mv); cv.addEventListener("pointerdown", mv); })();
+window.addEventListener("resize", () => { if ($("#ohlcM").classList.contains("on")) paintOhlc(); });
+
+// ================= Excursions (MFE/MAE), heat, rank board =================
+const getJson = f => fetch(f + "?t=" + Date.now()).then(r => { if (!r.ok) throw new Error(f + " not found"); return r.json(); });
+const heatCol = (x, max) => `color-mix(in srgb, var(--loss) ${Math.round(12 + 70 * Math.min(1, Math.max(0, x) / (max || 1)))}%, var(--card))`;
+function spark(h) {   // rank history as a small line (better rank = higher)
+  const v = h.filter(x => x != null); if (v.length < 2) return "";
+  const lo = Math.min(...v), hi = Math.max(...v), W = 70, H = 20, n = h.length;
+  const pts = h.map((x, i) => x == null ? null : `${(i / (n - 1) * W).toFixed(1)},${(2 + (x - lo) / ((hi - lo) || 1) * (H - 4)).toFixed(1)}`).filter(Boolean).join(" ");
+  return `<svg width="${W}" height="${H}" style="vertical-align:middle"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.6"/></svg>`;
+}
+function loadExtras() {
+  const box = $("#extra"); if (!box) return;
+  Promise.allSettled([getJson("analytics.json"), getJson("ranks.json")]).then(([a, r]) => {
+    let h = "";
+    if (a.status === "fulfilled") h += excursionCard(a.value) + heatCard(a.value);
+    else h += `<div class="card sec"><h2>Trade excursions and heat</h2><div class="muted">Not available yet. They appear after the next daily run (${esc(a.reason.message || a.reason)}).</div></div>`;
+    h += r.status === "fulfilled" ? rankCard(r.value) : `<div class="card sec"><h2>Rank board</h2><div class="muted">Not available yet. It appears after the next daily run.</div></div>`;
+    box.innerHTML = h;
+  });
+}
+function excursionCard(A) {
+  const e = A.excursions || [], px = (p, pc, dt) => p == null ? "–" : `${inr(p, 2)}<br><small class="${sgn(pc)}">${pct(pc)}</small> <small class="muted">${esc((dt || "").slice(5))}</small>`;
+  return `<div class="card sec"><h2>How far each trade ran: best price (MFE) and worst price (MAE) <span class="muted" style="font-weight:400">since the buy</span></h2>
+    <div class="tblwrap"><table><thead><tr><th class="l">Stock</th><th>Bought</th><th>Best price after buy (MFE)</th><th>Worst price after buy (MAE)</th><th>Now / sold</th><th>Gave back from best</th><th>Kept of the best run</th><th>Days</th></tr></thead><tbody>` +
+    (e.length ? e.map(x => `<tr><td class="l"><b class="symlink" data-sym="${esc(x.symbol)}">${esc(x.symbol)}</b><br><small class="muted">${x.status === "open" ? "open" : "closed " + esc(x.exit_date)}</small></td>
+      <td>${inr(x.entry_price, 2)}<br><small class="muted">${esc(x.entry_date)}</small></td><td>${px(x.mfe_price, x.mfe_pct, x.mfe_date)}</td><td>${px(x.mae_price, x.mae_pct, x.mae_date)}</td>
+      <td>${x.now_price == null ? "–" : inr(x.now_price, 2)}<br><small class="${sgn(x.now_pct || 0)}">${pct(x.now_pct)}</small></td>
+      <td>${x.giveback_pct == null ? "–" : x.giveback_pct.toFixed(1) + "%"}</td><td>${x.capture == null ? "–" : Math.round(x.capture * 100) + "%"}</td><td>${x.days ?? "–"}</td></tr>${x.note ? `<tr><td colspan="8" class="muted" style="text-align:left;font-size:12px">${esc(x.symbol)}: ${esc(x.note)}</td></tr>` : ""}`).join("")
+      : '<tr><td colspan="8" class="muted">No trades yet.</td></tr>') + `</tbody></table></div>
+    <div class="muted" style="font-size:12.5px;margin-top:6px">MFE = highest price reached after the buy, MAE = lowest. They use each day's High and Low, starting the day after the buy (the buy is at the close). "Kept" is today's gain divided by the best gain reached. Small numbers early on are normal.</div></div>`;
+}
+function heatCard(A) {
+  const H = A.heat || {}, p = H.portfolio, st = H.stocks || [];
+  if (!p) return "";
+  const mx = Math.max(...st.map(x => x.heat || 0), 0.0001);
+  const kv = (l, v, sub) => `<div><small>${l}</small><b>${v}</b><small>${sub || ""}</small></div>`;
+  let h = `<div class="card sec"><h2>Heat: where the risk sits <span class="muted" style="font-weight:400">as of ${esc(A.asof)}</span></h2>
+    <div class="kv">${kv("Portfolio heat", p.heat_pct == null ? "–" : p.heat_pct.toFixed(2) + "%", "sum of weight × daily range, ≈ " + inr(p.heat_rs) + " on a typical day's range")}
+      ${kv("Portfolio daily swing", p.daily_vol_pct == null ? "–" : p.daily_vol_pct.toFixed(2) + "%", "1-day std dev of the whole book")}
+      ${kv("Bad-day loss (95%)", p.var95_pct == null ? "–" : p.var95_pct.toFixed(2) + "%", p.var95_rs == null ? "" : "about " + inr(p.var95_rs))}
+      ${kv("Average correlation", p.avg_corr == null ? "–" : p.avg_corr.toFixed(2), p.corr_days ? "last " + p.corr_days + " days" : "")}
+      ${kv("Top 3 stocks", p.top3_weight + "%", "of the portfolio")}${kv("Biggest sector", (p.max_sector_weight ?? "–") + "%", "cash " + (p.cash_pct ?? "–") + "%")}</div>
+    <h2 style="font-size:14px;margin:12px 0 6px">Stock heat <span class="muted" style="font-weight:400">weight × average daily range (14-day ATR). Longer bar = more of the book's daily risk</span></h2>
+    <div class="tblwrap"><table><thead><tr><th class="l">Stock</th><th>Weight</th><th>Daily range (ATR)</th><th>Heat</th><th class="l" style="min-width:140px">Share of total heat</th></tr></thead><tbody>` +
+    st.map(x => `<tr><td class="l"><b class="symlink" data-sym="${esc(x.symbol)}">${esc(x.symbol)}</b> <small class="muted">${esc(x.sector || "")}</small></td><td>${x.weight == null ? "–" : x.weight.toFixed(1) + "%"}</td><td>${x.atr_pct == null ? "–" : x.atr_pct.toFixed(2) + "%"}</td><td style="background:${heatCol(x.heat, mx)}">${x.heat == null ? "–" : x.heat.toFixed(3) + "%"}</td>
+      <td class="l"><div class="bar" style="width:${Math.max(2, (x.share || 0) * 2)}px;background:${heatCol(x.heat, mx)}"></div> <small>${x.share == null ? "" : x.share.toFixed(0) + "%"}</small></td></tr>`).join("") + `</tbody></table></div>`;
+  const sec = A.sectors || [];
+  if (sec.length) h += `<h2 style="font-size:14px;margin:12px 0 6px">Sector exposure <span class="muted" style="font-weight:400">the plan allows at most 3 stocks per sector</span></h2>` +
+    sec.map(x => `<div style="display:flex;gap:8px;align-items:center;margin:3px 0"><span style="min-width:190px;font-size:12.5px">${esc(x.sector)} <small class="muted">${x.n} stock${x.n > 1 ? "s" : ""}</small></span><div class="bar" style="width:${Math.max(3, x.weight * 4)}px"></div><small>${x.weight}%</small></div>`).join("");
+  const C = A.corr; if (C && C.symbols.length > 1) {
+    const n = C.symbols.length, show = n <= 12;
+    h += `<h2 style="font-size:14px;margin:14px 0 6px">Correlation map <span class="muted" style="font-weight:400">red = move together, green = move apart. Many deep reds means less diversification than 10 stocks suggest</span></h2><div class="tblwrap"><table class="hm"><thead><tr><th></th>${C.symbols.map(s => `<th>${esc(s.slice(0, 7))}</th>`).join("")}</tr></thead><tbody>` +
+      C.matrix.map((row, i) => `<tr><th class="l" style="text-align:left">${esc(C.symbols[i])}</th>${row.map((v, j) => `<td style="background:${i === j ? "var(--neutral)" : v >= 0 ? `color-mix(in srgb, var(--loss) ${Math.round(Math.min(1, v) * 80)}%, var(--card))` : `color-mix(in srgb, var(--gain) ${Math.round(Math.min(1, -v) * 80)}%, var(--card))`}">${show ? v.toFixed(2) : ""}</td>`).join("")}</tr>`).join("") + `</tbody></table></div>`;
+  }
+  return h + `<div class="muted" style="font-size:12.5px;margin-top:8px">Heat is a measure of ordinary day-to-day movement, not a loss limit and not part of the frozen rules. It is here to show whether one stock or sector dominates the risk.</div></div>`;
+}
+function rankCard(R) {
+  const rows = R.rows || [], dlt = (h, k) => { const a = h.at(-1), b = h.at(-1 - k); return a == null || b == null ? null : b - a; };   // positive = moved up
+  const arrow = v => v == null ? "–" : v > 0 ? `<span class="gain">▲${v}</span>` : v < 0 ? `<span class="loss">▼${-v}</span>` : "·";
+  return `<div class="card sec"><h2>Rank board <span class="muted" style="font-weight:400">as of ${esc(R.asof)} · ${R.n_eligible} stocks pass the rules · a held stock is sold when it falls below rank ${R.exit_rank}</span></h2>
+    <div class="tblwrap"><table><thead><tr><th>Rank</th><th class="l">Stock</th><th>Score</th><th>6m</th><th>12m</th><th>1 day</th><th>5 days</th><th>Last ${R.dates.length} days</th></tr></thead><tbody>` +
+    rows.map(x => { const out = x.held && (x.rank == null || x.rank > R.exit_rank);
+      return `<tr><td>${x.rank ?? "–"}</td><td class="l"><b class="symlink" data-sym="${esc(x.symbol)}">${esc(x.symbol)}</b> ${x.held ? '<span class="tag BUY">held</span>' : ""}${out ? ' <span class="tag SELL">below cut-off</span>' : ""}<br><small class="muted">${esc(x.sector)}</small></td>
+      <td>${x.score == null ? "–" : x.score.toFixed(2)}</td><td class="${sgn(x.r6 || 0)}">${x.r6 == null ? "–" : pct(x.r6, 0)}</td><td class="${sgn(x.r12 || 0)}">${x.r12 == null ? "–" : pct(x.r12, 0)}</td><td>${arrow(dlt(x.hist, 1))}</td><td>${arrow(dlt(x.hist, 5))}</td><td>${spark(x.hist)}</td></tr>`; }).join("") + `</tbody></table></div>
+    <div class="muted" style="font-size:12.5px;margin-top:6px">The strategy's own momentum score, before the live screens (surveillance list, losses, price too high for a slot), so a top-ranked stock may still be skipped. The sparkline goes up when the rank improves.</div></div>`;
+}
 </script>
 </body>
 </html>
