@@ -163,12 +163,12 @@ def _agg(df, key):
                 days=("date", "count")).reset_index()
     return out
 
-def build_calendars(folder):
-    """Weekly (week ending Friday) and monthly bars from the stored daily bars, each with its own moving average:
-    weekly gets the 50-week exponential average, monthly the 10-month one. Also writes ema_latest.csv (one row per stock)."""
+def calendar_frames(folder):
+    """Weekly (week ending Friday) and monthly bars built from the stored daily bars, each with its exponential average
+    (50-week, 10-month), plus a one-row-per-stock snapshot. Includes the still-running week and month (complete=False)."""
     df = read_all(folder)
     if df.empty:
-        return
+        return None, None, None
     df["date"] = pd.to_datetime(df["date"])
     df["week"] = df["date"].dt.to_period("W-FRI").astype(str)
     df["month"] = df["date"].dt.to_period("M").astype(str)
@@ -182,13 +182,6 @@ def build_calendars(folder):
     m["complete"] = (pd.PeriodIndex(m["month"], freq="M").end_time.normalize() < last)
     m["ema10"] = m.groupby("symbol")["close"].transform(lambda x: x.ewm(span=EMA_M, adjust=False, min_periods=EMA_M).mean())
     m = m[["month", "symbol", "open", "high", "low", "close", "adj_close", "volume", "ema10", "first_day", "last_day", "days", "complete"]]
-    d = _odir(folder)
-    for name, t in (("weekly.csv", w), ("monthly.csv", m)):
-        t = t.copy()
-        for c in ("first_day", "last_day"):
-            t[c] = t[c].dt.strftime("%Y-%m-%d")
-        t.sort_values([t.columns[0], "symbol"]).to_csv(os.path.join(d, name), index=False, float_format="%.4f")
-    # latest snapshot: where each stock's last close sits against its three averages
     dd = df.sort_values(["symbol", "date"])
     dd["ema200"] = dd.groupby("symbol")["close"].transform(lambda x: x.ewm(span=EMA_D, adjust=False, min_periods=EMA_D).mean())
     L = dd.groupby("symbol").tail(1).set_index("symbol")[["date", "close", "ema200"]]
@@ -198,7 +191,45 @@ def build_calendars(folder):
         L[nm] = (L["close"] / L[col] - 1) * 100
     L = L.rename(columns={"ema200": "ema200d"}).reset_index()
     L["date"] = L["date"].dt.strftime("%Y-%m-%d")
-    L.to_csv(os.path.join(d, "ema_latest.csv"), index=False, float_format="%.4f")
+    return w, m, L
+
+def _write_if_changed(path, t):
+    csv = t.to_csv(index=False, float_format="%.4f")
+    if os.path.exists(path):
+        with open(path) as fh:
+            if fh.read() == csv:
+                return False
+    tmp = path + ".tmp"
+    with open(tmp, "w") as fh:
+        fh.write(csv)
+    os.replace(tmp, path)
+    return True
+
+def build_calendars(folder):
+    """Store the finished weeks (one file per quarter: weekly_2026Q4.csv) and finished months (one file per year:
+    monthly_2026.csv) with their exponential averages, plus ema_latest.csv. A file is only rewritten when a new week or
+    month has finished, so the repository does not grow every day."""
+    w, m, L = calendar_frames(folder)
+    if w is None:
+        return
+    d = _odir(folder)
+    for name in ("weekly.csv", "monthly.csv", "sma_latest.csv"):          # older layouts
+        try:
+            os.remove(os.path.join(d, name))
+        except OSError:
+            pass
+    def dates(t):
+        t = t.copy()
+        for c in ("first_day", "last_day"):
+            t[c] = t[c].dt.strftime("%Y-%m-%d")
+        return t
+    wc = dates(w[w["complete"]]); wc["q"] = pd.PeriodIndex(pd.to_datetime(wc["week_ending"]), freq="Q").astype(str)
+    for q, t in wc.groupby("q"):
+        _write_if_changed(os.path.join(d, f"weekly_{q}.csv"), t.drop(columns="q").sort_values(["week_ending", "symbol"]))
+    mc = dates(m[m["complete"]]); mc["y"] = mc["month"].str[:4]
+    for y, t in mc.groupby("y"):
+        _write_if_changed(os.path.join(d, f"monthly_{y}.csv"), t.drop(columns="y").sort_values(["month", "symbol"]))
+    _write_if_changed(os.path.join(d, "ema_latest.csv"), L)
 
 def focus_symbols(folder):
     """Stocks the dashboard lets you click on: holdings, anything ever traded, the latest picks, and the index."""
@@ -253,8 +284,9 @@ def export_json(folder, docs_dir, extra=(), bars=260, weeks=104, months=36, log=
             df["ema200"] = np.nan
         wk = mo = None
         try:
-            wk = pd.read_csv(os.path.join(folder, "ohlc", "weekly.csv"), dtype={"symbol": str}); wk = wk[wk["symbol"].isin(want)]
-            mo = pd.read_csv(os.path.join(folder, "ohlc", "monthly.csv"), dtype={"symbol": str}); mo = mo[mo["symbol"].isin(want)]
+            wk, mo, _ = calendar_frames(folder)
+            wk = wk[wk["symbol"].isin(want)].copy(); mo = mo[mo["symbol"].isin(want)].copy()
+            wk["last_day"] = wk["last_day"].dt.strftime("%Y-%m-%d"); mo["last_day"] = mo["last_day"].dt.strftime("%Y-%m-%d")
         except Exception:
             pass
         out = {}

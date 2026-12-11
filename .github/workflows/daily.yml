@@ -30,6 +30,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Do not record a day before the market has closed
+        if: ${{ (inputs.mode || 'run') == 'run' }}
+        run: |
+          D=$(TZ=Asia/Kolkata date +%u); H=$(TZ=Asia/Kolkata date +%H)
+          if [ "$D" -le 5 ] && [ "$H" -lt 18 ]; then
+            echo "It is $(TZ=Asia/Kolkata date '+%a %H:%M') in India. Today's prices are not final until 6 pm IST."
+            echo "Recording them now would store half-day prices in the cache. Run again after 6 pm IST (or use mode report)."
+            exit 1
+          fi
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
