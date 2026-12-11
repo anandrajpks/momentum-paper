@@ -372,9 +372,9 @@ function drawOhlc() {
   if (!raw || !raw.length) { $("#oread").textContent = "No OHLC stored yet for " + ohSym + "."; $("#otbl").innerHTML = ""; ohBars = []; const c = $("#oc"); c.getContext("2d").clearRect(0, 0, c.width, c.height); return; }
   const pre = !Array.isArray(ent) && ent[ohP.toLowerCase()];            // stored daily / weekly / monthly bars, each with its average
   const all = pre && pre.length ? pre : aggBars(raw, ohP), show = ohP === "D" ? 90 : ohP === "W" ? 52 : 24;
-  const avgName = (OH.avg || { D: "SMA 200 (days)", W: "SMA 50 (weeks)", M: "SMA 10 (months)" })[ohP];
+  const avgName = (OH.avg || { D: "EMA 200 (days)", W: "EMA 50 (weeks)", M: "EMA 10 (months)" })[ohP];
   ohBars = all.slice(-show); ohHover = -1; ohAvg = avgName; ohHasAvg = ohBars.some(b => b[6] != null);
-  $("#onote").textContent = `Data as of ${OH.asof} (updated ${OH.updated_at}). Prices are Yahoo Finance closes (adjusted for splits). The orange line is the ${avgName} simple average of the close, stored with the data${ohHasAvg ? "" : " (not enough history stored yet for this stock)"}; ${ohP === "D" ? "last 90 days shown" : ohP === "W" ? "weeks end on Friday" : "calendar months"}. The last ${ohP === "W" ? "week" : ohP === "M" ? "month" : "bar"} may still be in progress.`;
+  $("#onote").textContent = `Data as of ${OH.asof} (updated ${OH.updated_at}). Prices are Yahoo Finance closes (adjusted for splits). The orange line is the ${avgName} exponential average of the close (EMA), stored with the data${ohHasAvg ? "" : " (not enough history stored yet for this stock)"}; ${ohP === "D" ? "last 90 days shown" : ohP === "W" ? "weeks end on Friday" : "calendar months"}. The last ${ohP === "W" ? "week" : ohP === "M" ? "month" : "bar"} may still be in progress.`;
   readout(ohBars.length - 1); paintOhlc(); tableOhlc(all);
 }
 function readout(i) {
@@ -452,11 +452,11 @@ function trendCard(A) {
   const t = A.trend || []; if (!t.length) return "";
   const cell = (avg, v) => avg == null ? '<td class="muted">not enough history</td>' : `<td>${inr(avg, 2)}<br><small class="${sgn(v)}">${pct(v)} ${v >= 0 ? "above" : "below"}</small></td>`;
   return `<div class="card sec"><h2>Trend check: close against its moving averages <span class="muted" style="font-weight:400">as of ${esc(A.asof)}</span></h2>
-    <div class="tblwrap"><table><thead><tr><th class="l">Stock</th><th>Close</th><th>200-day SMA<br><small class="muted">daily chart</small></th><th>50-week SMA<br><small class="muted">weekly chart</small></th><th>10-month SMA<br><small class="muted">monthly chart</small></th><th>Above all 3?</th></tr></thead><tbody>` +
-    t.map(x => { const ab = [x.vs_sma200d_pct, x.vs_sma50w_pct, x.vs_sma10m_pct], known = ab.filter(v => v != null), all3 = known.length === 3 && known.every(v => v >= 0);
-      return `<tr><td class="l"><b class="symlink" data-sym="${esc(x.symbol)}">${x.symbol === "NIFTY500" ? "Nifty 500" : esc(x.symbol)}</b></td><td>${inr(x.close, 2)}</td>${cell(x.sma200d, x.vs_sma200d_pct)}${cell(x.sma50w, x.vs_sma50w_pct)}${cell(x.sma10m, x.vs_sma10m_pct)}
+    <div class="tblwrap"><table><thead><tr><th class="l">Stock</th><th>Close</th><th>200-day EMA<br><small class="muted">daily chart · the plan's exit line</small></th><th>50-week EMA<br><small class="muted">weekly chart</small></th><th>10-month EMA<br><small class="muted">monthly chart</small></th><th>Above all 3?</th></tr></thead><tbody>` +
+    t.map(x => { const ab = [x.vs_ema200d_pct, x.vs_ema50w_pct, x.vs_ema10m_pct], known = ab.filter(v => v != null), all3 = known.length === 3 && known.every(v => v >= 0);
+      return `<tr><td class="l"><b class="symlink" data-sym="${esc(x.symbol)}">${x.symbol === "NIFTY500" ? "Nifty 500" : esc(x.symbol)}</b></td><td>${inr(x.close, 2)}</td>${cell(x.ema200d, x.vs_ema200d_pct)}${cell(x.ema50w, x.vs_ema50w_pct)}${cell(x.ema10m, x.vs_ema10m_pct)}
       <td>${known.length < 3 ? '<span class="muted">–</span>' : all3 ? '<span class="tag BUY">yes</span>' : `<span class="tag SELL">${known.filter(v => v < 0).length} below</span>`}</td></tr>`; }).join("") + `</tbody></table></div>
-    <div class="muted" style="font-size:12.5px;margin-top:6px">Simple averages of the close, stored daily so nothing is recalculated. They are information only: the frozen plan's own stock exit uses a weekly 200-day exponential average, a different line. Click a stock to see the line on its chart.</div></div>`;
+    <div class="muted" style="font-size:12.5px;margin-top:6px">Exponential averages of the close, stored daily so nothing is recalculated. The 200-day EMA is the line the frozen plan uses for its stock exit: a held stock is sold at week end if it closes below it. The plan works on dividend-adjusted prices, so its own line can differ from this one by a fraction of a percent. The 50-week and 10-month lines are for information. Click a stock to see the line on its chart.</div></div>`;
 }
 function excursionCard(A) {
   const e = A.excursions || [], px = (p, pc, dt) => p == null ? "–" : `${inr(p, 2)}<br><small class="${sgn(pc)}">${pct(pc)}</small> <small class="muted">${esc((dt || "").slice(5))}</small>`;
