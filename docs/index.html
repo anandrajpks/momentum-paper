@@ -165,7 +165,7 @@ function render() {
   <div class="grid2">
     <div class="card"><h2>Portfolio value
       <span class="seg" id="viewseg"><button data-v="D">Daily</button><button data-v="W">Weekly</button><button data-v="M">Monthly</button></span></h2>
-      <label class="cmp"><input type="checkbox" id="cmpOn"> Compare with Nifty 500 <span class="muted">(both start at 100)</span></label> <span id="cmpNote" class="muted"></span>
+      <label class="cmp"><input type="checkbox" id="cmpOn"> Compare with Nifty 500 and equal-weight stocks <span class="muted">(all start at 100)</span></label> <span id="cmpNote" class="muted"></span>
       <div class="chartbox"><canvas id="cValue"></canvas></div>
       <h2 style="margin-top:14px" id="pnlTitle">Gain / loss</h2>
       <div class="chartbox sm"><canvas id="cPnl"></canvas></div>
@@ -241,7 +241,7 @@ function drawValue() {
   const d = DATA, s = sample(d.series, view), labels = s.map(r => r.date);
   const cb = $("#cmpOn"); cb.checked = cmpOn;
   cb.onchange = () => { cmpOn = cb.checked; try { localStorage.setItem("cmpOn", cmpOn ? "1" : "0"); } catch (e) {} drawValue(); };
-  if (cmpOn) { loadOhlc().then(() => drawCompare(s, labels), e => { $("#cmpNote").textContent = "Index data not available yet (" + (e.message || e) + ")"; drawPlain(s, labels); }); return; }
+  if (cmpOn) { Promise.all([loadOhlc(), EV ? 0 : getJson("evidence.json").then(e => (EV = e), () => 0)]).then(() => drawCompare(s, labels), e => { $("#cmpNote").textContent = "Index data not available yet (" + (e.message || e) + ")"; drawPlain(s, labels); }); return; }
   $("#cmpNote").textContent = ""; drawPlain(s, labels);
 }
 function drawCompare(s, labels) {
@@ -250,9 +250,13 @@ function drawCompare(s, labels) {
   const d0 = all[0].date, b0 = at(d0); if (b0 == null) { $("#cmpNote").textContent = "Nifty 500 data does not reach back to the start date."; return drawPlain(s, labels); }
   const paper = s.map(r => r.value / all[0].value * 100), idx = s.map(r => { const v = at(r.date); return v == null ? null : v / b0 * 100; });
   const lp = paper.at(-1), li = idx.at(-1);
-  $("#cmpNote").innerHTML = `Paper <b class="${sgn(lp - 100)}">${pct(lp - 100)}</b> · Nifty 500 <b class="${sgn(li - 100)}">${pct(li - 100)}</b> · difference <b class="${sgn(lp - li)}">${pct(lp - li)}</b> since ${esc(d0)}`;
+  let ewl = null, ewTxt = "";
+  if (EV && EV.ew && EV.ew.d.length) { const ed = EV.ew.d, ev = EV.ew.v, atE = dt => { let v = null; for (let k = 0; k < ed.length; k++) { if (ed[k] <= dt) v = ev[k]; else break; } return v; }, e0 = atE(d0);
+    if (e0) { ewl = s.map(r => { const v = atE(r.date); return v == null ? null : v / e0 * 100; }); const le = ewl.at(-1); if (le != null) ewTxt = ` · equal-weight stocks <b class="${sgn(le - 100)}">${pct(le - 100)}</b> (strategy minus them <b class="${sgn(lp - le)}">${pct(lp - le)}</b>)`; } }
+  $("#cmpNote").innerHTML = `Paper <b class="${sgn(lp - 100)}">${pct(lp - 100)}</b> · Nifty 500 <b class="${sgn(li - 100)}">${pct(li - 100)}</b> · difference <b class="${sgn(lp - li)}">${pct(lp - li)}</b>${ewTxt} since ${esc(d0)}`;
   const ds = [{ label: "Paper strategy", data: paper, borderColor: css("--accent"), backgroundColor: css("--accent") + "22", fill: false, tension: .15, pointRadius: s.length < 40 ? 3 : 0, borderWidth: 2 },
               { label: "Nifty 500", data: idx, borderColor: css("--warn"), pointRadius: s.length < 40 ? 3 : 0, borderWidth: 2, fill: false, tension: .15 }];
+  if (ewl) ds.push({ label: "Equal-weight stocks (today's list)", data: ewl, borderColor: css("--muted"), borderDash: [5, 4], pointRadius: 0, borderWidth: 1.6, fill: false, tension: .15 });
   mkChart("cValue", { type: "line", data: { labels, datasets: ds }, options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
     plugins: { legend: { labels: { color: css("--muted"), boxWidth: 14 } }, tooltip: { callbacks: { label: c => c.dataset.label + ": " + c.parsed.y.toFixed(2) + " (" + pct(c.parsed.y - 100) + ")" } } },
     scales: { x: axisOpts(), y: { ...axisOpts(), ticks: { color: css("--muted"), callback: v => v.toFixed(Math.abs(v - 100) < 5 ? 1 : 0) } } } } });
@@ -534,7 +538,7 @@ function exitWatchCard(E) {
     <div class="tblwrap"><table><thead><tr><th class="l">Stock</th><th>Above 200-day EMA by</th><th>Rank (sell if worse than ${E.plan.EXIT_RANK})</th><th>Market gate</th><th>Any exit test hit?</th></tr></thead><tbody>` +
     cs.map(c => { const t = c.exit, e1 = t[0], e2 = t[1], e3 = t[2], hit = c.exit_triggered.length;
       const cush = (e1.value.match(/\(([+-][\d.]+)%\)/) || [])[1];
-      return `<tr><td class="l"><b class="symlink" data-sym="${esc(c.symbol)}">${esc(c.symbol)}</b></td><td class="${e1.ok ? "loss" : "gain"}">${cush ? pct(+cush, 1) : "–"}</td><td class="${e2.ok ? "loss" : ""}">${esc(e2.value)}</td><td>${e3.ok ? '<span class="pill r">OFF</span>' : '<span class="pill g">ON</span>'}</td><td>${hit ? '<span class="pill r">' + hit + ' hit</span>' : '<span class="pill g">none</span>'}</td></tr>`; }).join("") +
+      return `<tr><td class="l"><b class="symlink" data-sym="${esc(c.symbol)}">${esc(c.symbol)}</b></td><td class="${e1.ok ? "loss" : "gain"}">${cush ? pct(+cush, 1) : "–"}</td><td class="${e2.ok ? "loss" : ""}">${esc(e2.value)}</td><td>${e3.ok ? '<span class="pill r">OFF</span>' : '<span class="pill g">ON</span>'}</td><td style="white-space:normal;text-align:left">${hit ? c.exit_triggered.map(n => `<span class="pill r">${esc(n)}</span>`).join(" ") + `<br><small class="muted">${c.exit_triggered.some(n => /Rank/.test(n)) ? "rank test is acted on at the next month-end review" : "acted on at the week end"}</small>` : '<span class="pill g">none</span>'}</td></tr>`; }).join("") +
     `</tbody></table></div><div class="muted" style="font-size:12.5px;margin-top:6px">A bigger cushion above the 200-day EMA means the weekly exit test is further away. The rank test is checked at month end, the other two every week.</div></div>`;
 }
 function tradeACard(E) {
@@ -624,7 +628,7 @@ function excursionCard(A) {
       <td>${x.now_price == null ? "–" : inr(x.now_price, 2)}<br><small class="${sgn(x.now_pct || 0)}">${pct(x.now_pct)}</small></td>
       <td>${x.giveback_pct == null ? "–" : x.giveback_pct.toFixed(1) + "%"}</td><td>${x.capture == null ? "–" : Math.round(x.capture * 100) + "%"}</td><td>${x.days ?? "–"}</td></tr>${x.note ? `<tr><td colspan="8" class="muted" style="text-align:left;font-size:12px">${esc(x.symbol)}: ${esc(x.note)}</td></tr>` : ""}`).join("")
       : '<tr><td colspan="8" class="muted">No trades yet.</td></tr>') + `</tbody></table></div>
-    <div class="muted" style="font-size:12.5px;margin-top:6px">MFE = highest price reached after the buy, MAE = lowest. They use each day's High and Low, starting the day after the buy (the buy is at the close). "Kept" is today's gain divided by the best gain reached. Small numbers early on are normal.</div></div>`;
+    <div class="muted" style="font-size:12.5px;margin-top:6px">MFE = highest price reached after the buy, MAE = lowest. They use each day's High and Low, starting the day after the buy (the buy is at the close). "Kept" is today's gain divided by the best gain reached: 0% means it gave the whole run back (or is below the buy price), and it is left blank when the best run was under 1%, because the ratio means nothing on a tiny run.</div></div>`;
 }
 function heatCard(A) {
   const H = A.heat || {}, p = H.portfolio, st = H.stocks || [];
@@ -653,13 +657,17 @@ function heatCard(A) {
 }
 function rankCard(R) {
   const rows = R.rows || [], dlt = (h, k) => { const a = h.at(-1), b = h.at(-1 - k); return a == null || b == null ? null : b - a; };   // positive = moved up
-  const arrow = v => v == null ? "–" : v > 0 ? `<span class="gain">▲${v}</span>` : v < 0 ? `<span class="loss">▼${-v}</span>` : "·";
-  return `<div class="card sec"><h2>Rank board <span class="muted" style="font-weight:400">as of ${esc(R.asof)} · ${R.n_eligible} stocks pass the rules · a held stock is sold when it falls below rank ${R.exit_rank}</span></h2>
-    <div class="tblwrap"><table><thead><tr><th>Rank</th><th class="l">Stock</th><th>Score</th><th>6m</th><th>12m</th><th>1 day</th><th>5 days</th><th>Last ${R.dates.length} days</th></tr></thead><tbody>` +
-    rows.map(x => { const out = x.held && (x.rank == null || x.rank > R.exit_rank);
-      return `<tr><td>${x.rank ?? "–"}</td><td class="l"><b class="symlink" data-sym="${esc(x.symbol)}">${esc(x.symbol)}</b> ${x.held ? '<span class="tag BUY">held</span>' : ""}${out ? ' <span class="tag SELL">below cut-off</span>' : ""}<br><small class="muted">${esc(x.sector)}</small></td>
-      <td>${x.score == null ? "–" : x.score.toFixed(2)}</td><td class="${sgn(x.r6 || 0)}">${x.r6 == null ? "–" : pct(x.r6, 0)}</td><td class="${sgn(x.r12 || 0)}">${x.r12 == null ? "–" : pct(x.r12, 0)}</td><td>${arrow(dlt(x.hist, 1))}</td><td>${arrow(dlt(x.hist, 5))}</td><td>${spark(x.hist)}</td></tr>`; }).join("") + `</tbody></table></div>
-    <div class="muted" style="font-size:12.5px;margin-top:6px">The strategy's own momentum score, before the live screens (surveillance list, losses, price too high for a slot), so a top-ranked stock may still be skipped. The sparkline goes up when the rank improves.</div></div>`;
+  const arrow = v => v == null ? '<span class="muted">needs more days</span>' : v > 0 ? `<span class="gain">▲${v}</span>` : v < 0 ? `<span class="loss">▼${-v}</span>` : "·";
+  const skip = {}; (DATA.signals || []).forEach(sg => Object.entries(sg.skipped || {}).forEach(([k, v]) => { if (!(k in skip)) skip[k] = [v, sg.date]; }));
+  const short = v => /too much for/.test(v) ? "one share costs more than the slot" : /ASM|GSM|surveillance/i.test(v) ? v.replace("on NSE surveillance list ", "surveillance ").replace(/[()]/g, "") : /loss/.test(v) ? "loss-making last year" : v;
+  const days = R.dates.length;
+  return `<div class="card sec"><h2>Rank board <span class="muted" style="font-weight:400">as of ${esc(R.asof)} · ${R.n_eligible} stocks pass the rules today · a held stock is sold when it falls below rank ${R.exit_rank}</span></h2>
+    <div class="tblwrap"><table><thead><tr><th>Rank</th><th class="l">Stock</th><th class="l">Status</th><th>Score</th><th>6m</th><th>12m</th><th>1 day</th><th>5 days</th><th>Last ${days} day${days > 1 ? "s" : ""}</th></tr></thead><tbody>` +
+    rows.map(x => { const out = x.held && (x.rank == null || x.rank > R.exit_rank), sk = skip[x.symbol];
+      const st = x.held ? (out ? '<span class="pill r">held · below cut-off</span>' : '<span class="pill g">held</span>') : sk ? `<span class="pill w" title="${esc(sk[0])} (signal ${esc(sk[1])})">skipped: ${esc(short(sk[0]))}</span>` : x.rank != null && x.rank <= 10 ? '<span class="pill" title="New buys are made only at a review day">top 10 today, not held</span>' : '<span class="muted">candidate</span>';
+      return `<tr><td>${x.rank ?? "–"}</td><td class="l"><b class="symlink" data-sym="${esc(x.symbol)}">${esc(x.symbol)}</b><br><small class="muted">${esc(x.sector)}</small></td><td class="l" style="white-space:normal;max-width:230px">${st}</td>
+      <td>${x.score == null ? "–" : x.score.toFixed(2)}</td><td class="${sgn(x.r6 || 0)}">${x.r6 == null ? "–" : pct(x.r6, 0)}</td><td class="${sgn(x.r12 || 0)}">${x.r12 == null ? "–" : pct(x.r12, 0)}</td><td>${arrow(dlt(x.hist, 1))}</td><td>${arrow(dlt(x.hist, 5))}</td><td>${spark(x.hist) || '<span class="muted">needs 2+ days</span>'}</td></tr>`; }).join("") + `</tbody></table></div>
+    <div class="muted" style="font-size:12.5px;margin-top:6px">The strategy's own momentum score. "Skipped" shows the live screen that kept a top-ranked stock out (surveillance list, loss-making, one share too dear for a ₹5,000 slot), taken from the latest signal that checked it. The rank history has ${days} day${days > 1 ? "s" : ""} so far, so the 5-day change and the sparkline fill in as it grows. The count of stocks passing the rules changes day to day (88 on the 8 Dec buy day).</div></div>`;
 }
 </script>
 </body>

@@ -53,6 +53,9 @@ class Prices:
         self.r6 = p / p.shift(126) - 1
         self.r12 = p / p.shift(252) - 1
         self.vol12 = self.ret.rolling(252, min_periods=200).std() * np.sqrt(252)
+        er = self.ret.where(self.ret.abs() <= 0.5)                  # the plan's own clean-up of one-day moves above 50%
+        n_ok = er.notna().sum(axis=1)
+        self.ew_ret = er.mean(axis=1).where(n_ok >= 100)             # equal-weight average of every stored stock, rebalanced daily
         tv = (self.raw[stk] * self.vol[stk]) / 1e7
         self.tv_short = tv.rolling(63, min_periods=40).median()
         self.tv_long = tv.rolling(126, min_periods=60).median()
@@ -262,7 +265,7 @@ def dataset_a(folder, P, led, dash, picks_by_signal, sector_of):
                    unrealised_pnl=None if closed else _f((last_px - ep) * t["qty"], 2) if (ep and last_px) else None,
                    mfe_pct=_f(mfe, 2), mfe_price=_f(mfe_p, 2), mfe_date=mfe_d, mae_pct=_f(mae, 2), mae_price=_f(mae_p, 2), mae_date=mae_d,
                    giveback_pct=_f((mfe_p - last_px) / mfe_p * 100, 2) if (mfe_p and last_px and mfe and mfe > 0.05) else None,
-                   capture=_f(gross_pct / mfe, 2) if (mfe and mfe > 0.05 and gross_pct is not None) else None,
+                   capture=_f(min(1.0, max(0.0, gross_pct / mfe)), 2) if (mfe and mfe >= 1.0 and gross_pct is not None) else None,
                    atr_pct_at_entry=_f(a, 2), heat_at_entry_pct=_f(weight * a / 100, 3) if (weight and a) else None,
                    corporate_action=bool(t["corp"]))
         rows.append(row)
@@ -316,10 +319,13 @@ def dataset_b(folder, P, led, dash, sector_of):
         B["bench_return_pct"] = (b.pct_change() * 100).round(4)
         B["cum_return_pct"] = ((pd.to_numeric(B["equity"]) / pd.to_numeric(B["equity"]).iloc[0] - 1) * 100).round(4)
         B["bench_cum_pct"] = ((b / b.iloc[0] - 1) * 100).round(4)
+        ew = [P.ew_ret.get(pd.Timestamp(d)) for d in B["date"]]
+        B["ew_return_pct"] = [None if (i == 0 or v is None or not np.isfinite(v)) else round(v * 100, 4) for i, v in enumerate(ew)]
+        B["ew_cum_pct"] = ((1 + pd.Series([0 if (v is None or not np.isfinite(v)) else v for v in ew]).iloc[1:].reindex(range(len(ew))).fillna(0)).cumprod() - 1).mul(100).round(4)
         B["excess_return_pct"] = (pd.to_numeric(B["daily_return_pct"]) - B["bench_return_pct"]).round(4)
         B["vol_20d_ann_pct"] = (pd.to_numeric(B["daily_return_pct"]).rolling(20, min_periods=5).std() * np.sqrt(252)).round(2)
         cols = ["date", "equity", "cash", "invested", "invested_pct", "n_holdings", "daily_return_pct", "cum_return_pct", "peak", "drawdown_pct",
-                "vol_20d_ann_pct", "bench_close", "bench_return_pct", "bench_cum_pct", "excess_return_pct", "top_holding", "sector_alloc", "recon_diff"]
+                "vol_20d_ann_pct", "bench_close", "bench_return_pct", "bench_cum_pct", "ew_return_pct", "ew_cum_pct", "excess_return_pct", "top_holding", "sector_alloc", "recon_diff"]
         B = B[cols]
     return B, pd.DataFrame(prow)
 
@@ -376,8 +382,11 @@ def maths(B, T, A_heat, led, account):
     upc = both.loc[both["b"] > 0, "p"].mean() / both.loc[both["b"] > 0, "b"].mean() * 100 if (both["b"] > 0).sum() >= 3 else None
     dnc = both.loc[both["b"] < 0, "p"].mean() / both.loc[both["b"] < 0, "b"].mean() * 100 if (both["b"] < 0).sum() >= 3 else None
     bt = (pd.to_numeric(B["bench_cum_pct"]).iloc[-1]) if n else None
+    ew_t = (pd.to_numeric(B["ew_cum_pct"]).iloc[-1]) if n and "ew_cum_pct" in B else None
     out += [_m("bench_total", "Nifty 500 return over the same days", bt, "%", "index close now ÷ index close at start − 1 (price index, no dividends)", group=G),
             _m("excess", "Strategy minus Nifty 500", (tot * 100 - bt) if tot is not None and bt is not None else None, "%", "total return − index return", group=G),
+            _m("ew_total", "Equal-weight Nifty 500 stocks, same days", ew_t, "%", "average return of every stored stock, rebalanced daily (today's list, so it flatters the past)", group=G),
+            _m("ew_excess", "Strategy minus equal-weight stocks", (tot * 100 - ew_t) if tot is not None and ew_t is not None else None, "%", "total return − equal-weight return. The fairer test of stock picking than the index", group=G),
             _m("beta", "Beta", beta, "", "covariance(strategy, index) ÷ variance(index)", 20, nb, G),
             _m("corr", "Correlation with the index", corr, "", "Pearson correlation of daily returns", 20, nb, G),
             _m("alpha", "Alpha (a year)", alpha, "%", "(mean strategy − rf) − beta × (mean index − rf), × 252", 60, nb, G),
@@ -522,10 +531,12 @@ def build(folder, docs_dir, log=print):
         if not led.empty:
             for _, f in led[led["type"] == "FILL"].iterrows():
                 markers.setdefault(f["symbol"], []).append(dict(d=str(f["date"].date()), side=f["side"], px=_f(f["fill_price"], 2), q=_f(f["qty"], 2)))
+        ew = P.ew_ret.dropna().iloc[-n_:]
+        ew_idx = dict(d=[str(x.date()) for x in ew.index], v=[_f(v, 3) for v in (100 * (1 + ew).cumprod())]) if len(ew) else None
         M = maths(B, rows, heat, led, float(dash["meta"]["account"]))
         recon = [r for r in B.to_dict("records") if r["recon_diff"] is not None and abs(r["recon_diff"]) > 1.0] if len(B) else []
         payload = dict(asof=str(asof.date()), updated_at=pd.Timestamp.now(tz="Asia/Kolkata").strftime("%Y-%m-%d %H:%M IST"),
-                       checks=trade_cards, ind=ind, markers=markers, formulas=FORMULAS, maths=M, backtest=BACKTEST, plan=PLAN,
+                       checks=trade_cards, ew=ew_idx, ind=ind, markers=markers, formulas=FORMULAS, maths=M, backtest=BACKTEST, plan=PLAN,
                        sample=dict(days=len(B), trades=len(rows), closed=sum(1 for r in rows if r["status"] == "closed")),
                        recon=dict(ok=not recon, days=[r["date"] for r in recon]),
                        datasets=[dict(file="datasets/trades.csv", rows=len(A), what="Dataset A: one row per trade"),

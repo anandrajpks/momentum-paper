@@ -20,7 +20,11 @@ INDEX_TOL = 0.03          # an NSE index close more than 3% away from Yahoo's fo
 STOCK_TOL = 0.01          # an NSE stock close more than 1% away from Yahoo's (split, bonus) is not used
 
 LAST_ERR = {}
+BLOCKED = {"n": 0}        # consecutive refusals (403 / network errors); after 4 the rest of this run skips NSE instead of waiting
 def default_get(url, timeout=25, tries=3):
+    if BLOCKED["n"] >= 4:
+        LAST_ERR[url] = "skipped: NSE refused the last requests"
+        return None
     try:
         import requests
     except Exception:
@@ -31,12 +35,15 @@ def default_get(url, timeout=25, tries=3):
             r = s.get(url, timeout=timeout)
             LAST_ERR[url] = f"HTTP {r.status_code}, {len(r.content)} bytes"
             if r.status_code == 200 and len(r.content) > 200:
+                BLOCKED["n"] = 0
                 return r.content
             if r.status_code == 404:
                 return None                      # not published yet or a holiday: no point retrying
         except Exception as e:
             LAST_ERR[url] = f"{type(e).__name__}: {str(e)[:80]}"
         time.sleep(2.0 * (k + 1))
+    if LAST_ERR.get(url, "").startswith(("HTTP 403", "HTTP 5", "Connection", "Proxy", "Timeout", "SSL")) or "Error" in LAST_ERR.get(url, ""):
+        BLOCKED["n"] += 1
     return None
 
 def _num(x):
