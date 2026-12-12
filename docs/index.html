@@ -67,6 +67,18 @@ tr.why td{white-space:normal;text-align:left;background:var(--bg);color:var(--mu
 .err{padding:30px;text-align:center;color:var(--muted)}
 footer{color:var(--muted);font-size:12px;margin:18px 0 8px}
 .sec{margin-bottom:12px}
+.tabs{display:flex;gap:4px;overflow-x:auto;margin:0 0 14px;padding-bottom:2px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:9px 13px;font-weight:600;color:var(--muted);white-space:nowrap}
+.tabs button:hover{color:var(--text)} .tabs button.sel{background:none;color:var(--accent);border-bottom-color:var(--accent)}
+.pane{display:none} .pane.on{display:block}
+.chk{display:grid;grid-template-columns:22px 1fr;gap:2px 8px;padding:5px 0;border-bottom:1px solid var(--line);align-items:start} .chk:last-child{border:0}
+.mk{font-weight:800;text-align:center} .mk.y{color:var(--gain)} .mk.n{color:var(--loss)} .mk.u{color:var(--muted)}
+details.tc{border:1px solid var(--line);border-radius:10px;margin:8px 0;padding:0 12px;background:var(--card)} details.tc summary{cursor:pointer;padding:10px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;list-style:none} details.tc summary::-webkit-details-marker{display:none}
+.minis{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px} .mini{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--card);cursor:pointer} .mini:hover{border-color:var(--accent)} .mini .cv{position:relative;height:120px}
+.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:700;background:var(--neutral)} .pill.g{background:var(--gain-bg);color:var(--gain)} .pill.r{background:var(--loss-bg);color:var(--loss)} .pill.w{background:var(--warn-bg);color:var(--warn)}
+.fm{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:var(--muted);white-space:normal;text-align:left}
+.ovl{display:inline-flex;gap:12px;align-items:center;font-size:12.5px;color:var(--muted)} .ovl label{cursor:pointer}
+#orsc{width:100%;height:90px;display:block}
 
 .cmp{font-size:13px;cursor:pointer} .bar{height:10px;border-radius:5px;background:var(--accent)} .hm td{text-align:center;padding:4px 6px;font-size:11.5px;min-width:34px} .kv{display:flex;gap:18px;flex-wrap:wrap;margin:6px 0 10px} .kv div{min-width:110px} .kv b{display:block;font-size:18px} .kv small{color:var(--muted)}
 .symlink{cursor:pointer;border-bottom:1px dotted var(--accent);color:var(--accent)}
@@ -85,7 +97,7 @@ footer{color:var(--muted);font-size:12px;margin:18px 0 8px}
 </style>
 </head>
 <body>
-<div id="ohlcM"><div class="box"><div class="hd"><h3 id="oname"></h3><select id="osym"></select><span id="operiod"><button data-p="D" class="on">Daily</button> <button data-p="W">Weekly</button> <button data-p="M">Monthly</button></span><span class="sp"></span><button id="oclose">Close ✕</button></div><div id="oread" class="muted"></div><canvas id="oc"></canvas><div id="otbl"></div><div class="muted" id="onote" style="font-size:12px;margin-top:6px"></div></div></div>
+<div id="ohlcM"><div class="box"><div class="hd"><h3 id="oname"></h3><select id="osym"></select><span id="operiod"><button data-p="D" class="on">Daily</button> <button data-p="W">Weekly</button> <button data-p="M">Monthly</button></span><span class="ovl"><label><input type="checkbox" id="oref"> 50 / 150 / 200-day averages <span class="muted">(reference, not rules)</span></label></span><span class="sp"></span><button id="oclose">Close ✕</button></div><div id="oread" class="muted"></div><canvas id="oc"></canvas><div id="orsh" class="muted" style="font-size:12.5px;margin-top:6px"></div><canvas id="orsc"></canvas><div id="otbl"></div><div class="muted" id="onote" style="font-size:12px;margin-top:6px"></div></div></div>
 <div class="wrap" id="app"><div class="err" id="loading">Loading dashboard data…</div></div>
 
 <script>
@@ -144,6 +156,12 @@ function render() {
     <div class="card kpi"><div class="l">Below peak</div><div class="v ${sgn(d.levels.drawdown_pct)}">${pct(d.levels.drawdown_pct)}</div><div class="d muted">peak ${inr(Math.max(...d.series.map(r => r.value)), 0)}</div></div>
   </div>
 
+  <nav class="tabs" id="tabs">
+    <button data-tab="overview">Overview</button><button data-tab="holdings">Holdings</button><button data-tab="trades">Trades</button><button data-tab="checks">Checks</button>
+    <button data-tab="charts">Charts</button><button data-tab="risk">Risk &amp; maths</button><button data-tab="ranks">Ranks &amp; signals</button><button data-tab="data">Data</button>
+  </nav>
+
+  <section class="pane" data-pane="overview">
   <div class="grid2">
     <div class="card"><h2>Portfolio value
       <span class="seg" id="viewseg"><button data-v="D">Daily</button><button data-v="W">Weekly</button><button data-v="M">Monthly</button></span></h2>
@@ -158,36 +176,50 @@ function render() {
       <div class="legend"><span>Loss</span><span class="ramp"></span><span>Gain</span><span style="margin-left:auto">tile size = position value</span></div>
     </div>
   </div>
-
-  <div class="card sec"><h2>Holdings <span class="muted" style="font-weight:400">tap a row for why it was bought</span></h2>
-    <div class="tblwrap"><table id="tHold"></table></div></div>
-
-  <div id="extra"></div>
-
-  <div class="card sec"><h2>Orders waiting for the next close</h2><div id="pending"></div></div>
-
-  <div class="card sec"><h2>Buy and sell log with reasons
-      <span class="seg" id="tfseg"><button data-t="ALL">All</button><button data-t="BUY">Buys</button><button data-t="SELL">Sells</button></span></h2>
-    <div class="tblwrap"><table id="tTrades"></table></div></div>
-
   <div class="grid2">
     <div class="card"><h2>Drawdown from peak</h2><div class="chartbox sm"><canvas id="cDD"></canvas></div>
       <div id="levels" style="margin-top:10px"></div></div>
     <div class="card"><h2>Triggers and alerts</h2><div id="trig"></div><div id="alerts" style="margin-top:8px"></div></div>
   </div>
+  </section>
 
+  <section class="pane" data-pane="holdings">
+  <div class="card sec"><h2>Holdings <span class="muted" style="font-weight:400">tap a row for why it was bought</span></h2>
+    <div class="tblwrap"><table id="tHold"></table></div></div>
+  <div id="x-exit"></div>
+  <div class="card sec"><h2>Orders waiting for the next close</h2><div id="pending"></div></div>
+  <div id="x-trend"></div>
+  </section>
+
+  <section class="pane" data-pane="trades">
+  <div id="x-tradeA"></div>
+  <div class="card sec"><h2>Buy and sell log with reasons
+      <span class="seg" id="tfseg"><button data-t="ALL">All</button><button data-t="BUY">Buys</button><button data-t="SELL">Sells</button></span></h2>
+    <div class="tblwrap"><table id="tTrades"></table></div></div>
+  <div id="x-mfe"></div>
+  </section>
+
+  <section class="pane" data-pane="checks"><div id="x-checks"><div class="card sec muted">Loading checks…</div></div></section>
+  <section class="pane" data-pane="charts"><div id="x-charts"><div class="card sec muted">Loading charts…</div></div></section>
+  <section class="pane" data-pane="risk"><div id="x-heat"></div><div id="x-maths"></div><div id="x-formulas"></div></section>
+
+  <section class="pane" data-pane="ranks">
+  <div id="x-rank"></div>
   <div class="grid2">
     <div class="card"><h2>Signals (week and month ends)</h2><div id="signals"></div></div>
     <div class="card"><h2>Paper vs backtest model</h2><div class="tblwrap"><table id="tCmp"></table></div>
       <div class="muted" style="margin-top:8px;font-size:12.5px">Each row adds one real-world difference. Costs so far: charges ${inr(m.charges_total, 2)}, slippage ${inr(m.slippage_total, 2)} over ${m.n_fills} fills.</div>
       <div class="muted" style="margin-top:6px;font-size:12.5px">${esc(m.live_status)}</div></div>
   </div>
+  </section>
+
+  <section class="pane" data-pane="data"><div id="x-data"></div></section>
   <footer>Paper trading record. No orders are placed and no broker is connected. Prices are Yahoo Finance end-of-day data. Not investment advice.</footer>`;
 
   $("#reload").onclick = () => { $("#app").innerHTML = '<div class="err">Loading…</div>'; load(); };
   for (const [id, attr, setter] of [["#viewseg", "v", v => view = v], ["#mapseg", "p", p => mapPeriod = p], ["#tfseg", "t", t => tradeFilter = t]])
     $(id).querySelectorAll("button").forEach(b => b.onclick = () => { setter(b.dataset[attr]); paint(); });
-  paint(); loadExtras();
+  initTabs(); paint(); loadExtras();
   window.onresize = () => drawMap();
 }
 
@@ -356,7 +388,7 @@ function openOhlc(sym) {
   if (!sym || sym === "Liquid fund") return;
   $("#ohlcM").classList.add("on"); document.body.style.overflow = "hidden";
   $("#oname").textContent = sym; $("#oread").textContent = "Loading…";
-  loadOhlc().then(() => { ohSym = sym; fillSel(); drawOhlc(); })
+  Promise.all([loadOhlc(), EV ? 0 : getJson("evidence.json").then(e => (EV = e), () => 0)]).then(() => { ohSym = sym; fillSel(); drawOhlc(); })
     .catch(e => { $("#oread").textContent = String(e.message || e); $("#otbl").innerHTML = ""; });
 }
 function closeOhlc() { $("#ohlcM").classList.remove("on"); document.body.style.overflow = ""; }
@@ -375,13 +407,31 @@ function drawOhlc() {
   const avgName = (OH.avg || { D: "EMA 200 (days)", W: "EMA 50 (weeks)", M: "EMA 10 (months)" })[ohP];
   ohBars = all.slice(-show); ohHover = -1; ohAvg = avgName; ohHasAvg = ohBars.some(b => b[6] != null);
   $("#onote").textContent = `Data as of ${OH.asof} (updated ${OH.updated_at}). Prices are Yahoo Finance closes (adjusted for splits). The orange line is the ${avgName} exponential average of the close (EMA), stored with the data${ohHasAvg ? "" : " (not enough history stored yet for this stock)"}; ${ohP === "D" ? "last 90 days shown" : ohP === "W" ? "weeks end on Friday" : "calendar months"}. The last ${ohP === "W" ? "week" : ohP === "M" ? "month" : "bar"} may still be in progress.`;
-  readout(ohBars.length - 1); paintOhlc(); tableOhlc(all);
+  readout(ohBars.length - 1); paintOhlc(); paintRS(); tableOhlc(all);
 }
+function paintRS() {
+  const cv = $("#orsc"), hd = $("#orsh"), I = EV && EV.ind && EV.ind[ohSym]; const show = I && I.rs126 && ohSym !== OH.index && ohP === "D";
+  cv.style.display = hd.style.display = show ? "block" : "none"; if (!show) return;
+  const v = indSeries("rs126"), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  const vals = v.filter(a => a != null); if (!vals.length) return; const mx = Math.max(5, ...vals.map(Math.abs)), padR = 58, n = v.length, cw = (W - 6 - padR) / n;
+  const y = a => 6 + (mx - a) / (2 * mx) * (H - 12), x = i => 6 + (i + .5) * cw;
+  g.strokeStyle = css("--muted"); g.setLineDash([3, 3]); g.beginPath(); g.moveTo(6, y(0)); g.lineTo(W - padR, y(0)); g.stroke(); g.setLineDash([]);
+  g.strokeStyle = css("--accent"); g.lineWidth = 1.8; g.beginPath(); let on = false; v.forEach((a, i) => { if (a == null) { on = false; return; } if (!on) { g.moveTo(x(i), y(a)); on = true; } else g.lineTo(x(i), y(a)); }); g.stroke();
+  g.fillStyle = css("--muted"); g.font = "11px system-ui,sans-serif"; g.textBaseline = "middle"; g.fillText("0%", W - padR + 4, y(0)); const last = vals.at(-1); g.fillStyle = last >= 0 ? css("--gain") : css("--loss"); g.fillText(pct(last, 0), W - padR + 4, y(last));
+  hd.innerHTML = `Relative strength: stock's 126-day return minus the Nifty 500's. A buy needs it <b>above 0</b>. Now <b class="${sgn(last)}">${pct(last, 1)}</b>.`;
+}
+$("#oref").onchange = e => { ohRef = e.target.checked; if (ohBars.length) { paintOhlc(); } };
 function readout(i) {
   const b = ohBars[i]; if (!b) return; const p = ohBars[i - 1], chg = p ? (b[4] / p[4] - 1) * 100 : null, av = b[6], vs = av ? (b[4] / av - 1) * 100 : null;
   $("#oread").innerHTML = `<b>${esc(b[0])}</b> &nbsp; O ${inr(b[1], 2)} &nbsp; H ${inr(b[2], 2)} &nbsp; L ${inr(b[3], 2)} &nbsp; C <b>${inr(b[4], 2)}</b> &nbsp; Vol ${Number(b[5]).toLocaleString("en-IN")}` +
     (chg == null ? "" : ` &nbsp; <span class="${sgn(chg)}">${pct(chg)}</span>`) +
     (av == null ? "" : ` &nbsp; <span style="color:var(--warn)">${esc(ohAvg)} ${inr(av, 2)}</span> <span class="${sgn(vs)}">(${pct(vs)} ${vs >= 0 ? "above" : "below"})</span>`);
+}
+let ohRef = false;
+function indSeries(key) {   // value of an indicator on each shown bar (last stored value on or before the bar's date)
+  const I = EV && EV.ind && EV.ind[ohSym]; if (!I || !I[key]) return null;
+  return ohBars.map(b => { let lo = 0, hi = I.d.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (I.d[m] <= b[0]) { r = m; lo = m + 1; } else hi = m - 1; } return r < 0 ? null : I[key][r]; });
 }
 function paintOhlc() {
   const cv = $("#oc"), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
@@ -389,7 +439,13 @@ function paintOhlc() {
   const n = ohBars.length; if (!n) return;
   const padL = 6, padR = 58, padT = 8, padB = 20, volH = 0.18 * (H - padT - padB), ph = H - padT - padB - volH - 6;
   let hi = Math.max(...ohBars.map(b => b[2])), lo = Math.min(...ohBars.map(b => b[3]));
-  const av = ohBars.map(b => b[6]).filter(v => v != null); if (av.length) { hi = Math.max(hi, ...av); lo = Math.min(lo, ...av); } const pad = (hi - lo) * 0.05 || hi * 0.01; hi += pad; lo -= pad;
+  const av = ohBars.map(b => b[6]).filter(v => v != null); if (av.length) { hi = Math.max(hi, ...av); lo = Math.min(lo, ...av); }
+  const isIdx = ohSym === OH.index, ovl = [];
+  if (isIdx) { const s2 = indSeries("sma200"); if (s2) ovl.push({ n: "Gate line: 200-day average", v: s2, c: css("--loss"), w: 2 }); }
+  if (ohRef) { for (const [k, nm, c] of [["sma50", "50-day", "#8b5cf6"], ["sma150", "150-day", "#14b8a6"], ["sma200", "200-day", "#ef4444"]]) { if (isIdx && k === "sma200") continue; const v = indSeries(k); if (v) ovl.push({ n: nm + " average (reference)", v, c, w: 1.2 }); } }
+  const mk = (EV && EV.markers && EV.markers[ohSym]) || [], buys = mk.filter(m => m.side === "BUY"), sold = mk.some(m => m.side === "SELL");
+  const cost = buys.length && !sold ? buys.reduce((a, m) => a + m.px * m.q, 0) / buys.reduce((a, m) => a + m.q, 0) : null;
+  ovl.forEach(o => o.v.forEach(v => { if (v != null) { hi = Math.max(hi, v); lo = Math.min(lo, v); } })); if (cost) { hi = Math.max(hi, cost); lo = Math.min(lo, cost); } const pad = (hi - lo) * 0.05 || hi * 0.01; hi += pad; lo -= pad;
   const y = v => padT + (hi - v) / (hi - lo) * ph, cw = (W - padL - padR) / n, x = i => padL + (i + 0.5) * cw;
   const gain = css("--gain"), loss = css("--loss"), muted = css("--muted"), line = css("--line");
   g.font = "11px system-ui,sans-serif"; g.textBaseline = "middle"; g.lineWidth = 1;
@@ -406,6 +462,13 @@ function paintOhlc() {
     ohBars.forEach((b, i) => { if (b[6] == null) { on = false; return; } if (!on) { g.moveTo(x(i), y(b[6])); on = true; } else g.lineTo(x(i), y(b[6])); });
     g.stroke(); g.lineWidth = 1; g.fillStyle = css("--warn"); g.textBaseline = "top"; g.fillText("— " + ohAvg, padL + 4, padT);
   }
+  ovl.forEach((o, k) => { g.strokeStyle = o.c; g.lineWidth = o.w; g.beginPath(); let on = false;
+    o.v.forEach((v, i) => { if (v == null) { on = false; return; } if (!on) { g.moveTo(x(i), y(v)); on = true; } else g.lineTo(x(i), y(v)); }); g.stroke();
+    g.lineWidth = 1; g.fillStyle = o.c; g.textBaseline = "top"; g.fillText("— " + o.n, padL + 4, padT + 14 * (k + (av.length ? 1 : 0))); });
+  if (cost) { g.strokeStyle = css("--gain"); g.setLineDash([6, 4]); g.beginPath(); g.moveTo(padL, y(cost)); g.lineTo(W - padR, y(cost)); g.stroke(); g.setLineDash([]); g.fillStyle = css("--gain"); g.textBaseline = "middle"; g.textAlign = "right"; g.fillText("avg cost " + cost.toFixed(2), W - padR - 4, y(cost) - 8); g.textAlign = "start"; }
+  mk.forEach(m => { let bi = -1; for (let i = 0; i < n; i++) { if (m.d <= ohBars[i][0] && (i === 0 ? true : m.d > ohBars[i - 1][0])) { bi = i; break; } } if (bi < 0) return;
+    const b = ohBars[bi], buy = m.side === "BUY", yy = buy ? y(b[3]) + 9 : y(b[2]) - 9; g.fillStyle = buy ? css("--gain") : css("--loss"); g.beginPath();
+    if (buy) { g.moveTo(x(bi), yy - 6); g.lineTo(x(bi) - 5, yy + 4); g.lineTo(x(bi) + 5, yy + 4); } else { g.moveTo(x(bi), yy + 6); g.lineTo(x(bi) - 5, yy - 4); g.lineTo(x(bi) + 5, yy - 4); } g.fill(); });
   g.fillStyle = muted; g.textBaseline = "top"; const step = Math.max(1, Math.ceil(n / (W < 500 ? 3 : 6)));
   for (let i = 0; i < n; i += step) { g.textAlign = "center"; g.fillText(ohBars[i][0].slice(ohP === "M" ? 0 : 5), Math.min(Math.max(x(i), 24), W - padR - 10), H - padB + 4); }
   g.textAlign = "start";
@@ -439,14 +502,108 @@ function spark(h) {   // rank history as a small line (better rank = higher)
   return `<svg width="${W}" height="${H}" style="vertical-align:middle"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.6"/></svg>`;
 }
 function loadExtras() {
-  const box = $("#extra"); if (!box) return;
-  Promise.allSettled([getJson("analytics.json"), getJson("ranks.json")]).then(([a, r]) => {
-    let h = "";
-    if (a.status === "fulfilled") h += trendCard(a.value) + excursionCard(a.value) + heatCard(a.value);
-    else h += `<div class="card sec"><h2>Trade excursions and heat</h2><div class="muted">Not available yet. They appear after the next daily run (${esc(a.reason.message || a.reason)}).</div></div>`;
-    h += r.status === "fulfilled" ? rankCard(r.value) : `<div class="card sec"><h2>Rank board</h2><div class="muted">Not available yet. It appears after the next daily run.</div></div>`;
-    box.innerHTML = h;
+  Promise.allSettled([getJson("analytics.json"), getJson("ranks.json"), getJson("evidence.json")]).then(([a, r, e]) => {
+    const put = (id, h) => { const el = $("#" + id); if (el) el.innerHTML = h; };
+    const na = (t, why) => `<div class="card sec"><h2>${t}</h2><div class="muted">Not available yet. It appears after the next daily run (${esc(why && (why.message || why))}).</div></div>`;
+    EV = e.status === "fulfilled" ? e.value : null;
+    if (a.status === "fulfilled") { put("x-trend", trendCard(a.value)); put("x-mfe", excursionCard(a.value)); put("x-heat", heatCard(a.value)); }
+    else { put("x-mfe", na("Trade excursions", a.reason)); put("x-heat", na("Heat", a.reason)); }
+    put("x-rank", r.status === "fulfilled" ? rankCard(r.value) : na("Rank board", r.reason));
+    if (EV) {
+      put("x-exit", exitWatchCard(EV)); put("x-tradeA", tradeACard(EV)); put("x-checks", checksCard(EV)); put("x-maths", mathsCard(EV)); put("x-formulas", formulasCard(EV)); put("x-data", dataCard(EV));
+      put("x-charts", chartsPane(EV)); drawMinis(EV);
+    } else for (const id of ["x-checks", "x-charts", "x-data"]) put(id, na("This tab", e.reason));
   });
+}
+let EV = null;
+function initTabs() {
+  let t = "overview"; try { t = localStorage.getItem("tab") || t; } catch (x) {}
+  if (location.hash.length > 1) t = location.hash.slice(1);
+  const show = n => { if (!document.querySelector(`[data-pane="${n}"]`)) n = "overview";
+    document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.dataset.pane === n));
+    document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("sel", b.dataset.tab === n));
+    try { localStorage.setItem("tab", n); } catch (x) {} history.replaceState(null, "", "#" + n);
+    setTimeout(() => { drawMap(); Object.values(charts).forEach(c => c && c.resize && c.resize()); }, 30); };
+  document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => show(b.dataset.tab));
+  show(t);
+}
+const okMark = c => c.ok === true ? '<span class="mk y">✓</span>' : c.ok === false ? '<span class="mk n">✗</span>' : '<span class="mk u">–</span>';
+function exitWatchCard(E) {
+  const cs = (E.checks || []).filter(c => c.status === "open"); if (!cs.length) return "";
+  return `<div class="card sec"><h2>Exit watch <span class="muted" style="font-weight:400">how far each holding is from the plan's three exit tests, as of ${esc(E.asof)}</span></h2>
+    <div class="tblwrap"><table><thead><tr><th class="l">Stock</th><th>Above 200-day EMA by</th><th>Rank (sell if worse than ${E.plan.EXIT_RANK})</th><th>Market gate</th><th>Any exit test hit?</th></tr></thead><tbody>` +
+    cs.map(c => { const t = c.exit, e1 = t[0], e2 = t[1], e3 = t[2], hit = c.exit_triggered.length;
+      const cush = (e1.value.match(/\(([+-][\d.]+)%\)/) || [])[1];
+      return `<tr><td class="l"><b class="symlink" data-sym="${esc(c.symbol)}">${esc(c.symbol)}</b></td><td class="${e1.ok ? "loss" : "gain"}">${cush ? pct(+cush, 1) : "–"}</td><td class="${e2.ok ? "loss" : ""}">${esc(e2.value)}</td><td>${e3.ok ? '<span class="pill r">OFF</span>' : '<span class="pill g">ON</span>'}</td><td>${hit ? '<span class="pill r">' + hit + ' hit</span>' : '<span class="pill g">none</span>'}</td></tr>`; }).join("") +
+    `</tbody></table></div><div class="muted" style="font-size:12.5px;margin-top:6px">A bigger cushion above the 200-day EMA means the weekly exit test is further away. The rank test is checked at month end, the other two every week.</div></div>`;
+}
+function tradeACard(E) {
+  const T = E.trades || []; const n = x => x == null ? "–" : x;
+  return `<div class="card sec"><h2>Trade records (Dataset A) <span class="muted" style="font-weight:400">one row per trade, open or closed</span> <a href="datasets/trades.csv" download style="margin-left:auto;font-size:12.5px">Download CSV</a></h2>
+    <div class="tblwrap"><table><thead><tr><th class="l">Trade</th><th>Entry</th><th>Exit</th><th>Days</th><th>Qty</th><th>Rank</th><th>Weight</th><th>Return</th><th>P&amp;L</th><th>MFE</th><th>MAE</th><th>Heat at entry</th></tr></thead><tbody>` +
+    (T.length ? T.map(t => `<tr><td class="l"><b class="symlink" data-sym="${esc(t.symbol)}">${esc(t.symbol)}</b> <small class="muted">${esc(t.trade_id)} · ${t.status}</small></td><td>${inr(t.entry_price, 2)}<br><small class="muted">${esc(t.entry_date)}</small></td>
+      <td>${t.status === "closed" ? inr(t.exit_price, 2) + `<br><small class="muted">${esc(t.exit_date)}</small>` : '<span class="muted">open</span>'}</td><td>${t.holding_days}</td><td>${t.qty}</td><td>${n(t.rank_at_entry)}</td><td>${t.weight_at_entry_pct == null ? "–" : t.weight_at_entry_pct + "%"}</td>
+      <td class="${sgn(t.return_pct || 0)}">${t.return_pct == null ? "–" : pct(t.return_pct)}</td><td class="${sgn(t.realised_pnl ?? t.unrealised_pnl ?? 0)}">${money(t.realised_pnl ?? t.unrealised_pnl, 0)}${t.status === "open" ? " <small class='muted'>unrealised</small>" : ""}</td>
+      <td class="gain">${t.mfe_pct == null ? "–" : pct(t.mfe_pct)}</td><td class="loss">${t.mae_pct == null ? "–" : pct(t.mae_pct)}</td><td>${t.heat_at_entry_pct == null ? "–" : t.heat_at_entry_pct.toFixed(2) + "%"}</td></tr>`).join("") : '<tr><td colspan="12" class="muted">No trades yet.</td></tr>') +
+    `</tbody></table></div><div class="muted" style="font-size:12.5px;margin-top:6px">Entry and exit prices are the raw prices the paper book traded at. Returns and indicators use dividend-adjusted prices. Heat at entry = weight × 14-day ATR%. The file also has the exit reason, charges, giveback and capture.</div></div>`;
+}
+function checkRow(c) { return `<div class="chk">${okMark(c)}<div><b>${esc(c.name)}</b>${c.ref ? ' <span class="pill">reference only</span>' : ""}<br><span class="muted" style="font-size:12.5px">${esc(c.value)}${c.value ? " · " : ""}rule: ${esc(c.rule)}</span></div></div>`; }
+function checksCard(E) {
+  const cs = E.checks || [];
+  let h = `<div class="card sec"><h2>Proof that each buy passed the plan's checks</h2><div class="muted" style="font-size:13px">Every test is recomputed here from stored prices on the signal day, and shown next to the rule. ✓ passed, ✗ failed, – cannot be recomputed from stored data. Items marked "reference only" (Supertrend, 50/150/200 averages) are <b>not</b> rules of the frozen plan.
+    Entry tests use the signal day's close; the plan then buys at the next close. Small differences from the tool's own note can come from Yahoo versus NSE prices.</div></div>`;
+  h += cs.map(c => `<details class="tc"><summary><b class="symlink" data-sym="${esc(c.symbol)}">${esc(c.symbol)}</b> <span class="muted">${esc(c.trade_id)} · signal ${esc(c.signal_date)} · bought ${esc(c.entry_date)} at ${inr(c.entry_price, 2)}</span>
+    <span class="pill ${c.entry_pass === c.entry_total ? "g" : "r"}">${c.entry_pass} of ${c.entry_total} required checks passed</span>${c.status === "closed" ? `<span class="pill w">sold ${esc(c.exit_date)}</span>` : ""}</summary>
+    <h2 style="font-size:13.5px;margin:6px 0 4px">At entry</h2>${c.entry.map(checkRow).join("")}
+    <h2 style="font-size:13.5px;margin:12px 0 4px">${c.status === "closed" ? "At exit (signal day " + esc(c.exit_day) + ")" : "Exit tests today (" + esc(c.exit_day) + "): ✗ means not triggered"}</h2>
+    ${c.exit.map(x => `<div class="chk">${x.ok === true ? '<span class="mk n">!</span>' : x.ok === false ? '<span class="mk y">✓</span>' : '<span class="mk u">–</span>'}<div><b>${esc(x.name)}</b><br><span class="muted" style="font-size:12.5px">${esc(x.value)} · ${esc(x.rule)}</span></div></div>`).join("")}
+    ${c.status === "closed" && c.exit_reason ? `<div class="muted" style="margin:6px 0 10px"><b>Tool's exit note:</b> ${esc(c.exit_reason)}</div>` : ""}
+    <div class="muted" style="margin:6px 0 10px;font-size:12.5px"><b>Tool's entry note:</b> ${esc(c.note)}</div></details>`).join("");
+  return cs.length ? h : h + '<div class="card sec muted">No trades yet.</div>';
+}
+function mathsCard(E) {
+  const M = E.maths || [], groups = [...new Set(M.map(m => m.group))];
+  const fmt = m => m.value == null ? (m.note && m.status === "n/a" ? esc(m.note) : '<span class="muted">' + esc(m.status) + "</span>") : (m.unit === "₹" ? inr(m.value, 0) : Number(m.value).toLocaleString("en-IN", { maximumFractionDigits: 2 }) + (m.unit === "%" ? "%" : m.unit ? " " + m.unit : ""));
+  return `<div class="card sec"><h2>Maths used to judge the strategy <span class="muted" style="font-weight:400">${E.sample.days} trading days, ${E.sample.trades} trades (${E.sample.closed} closed) so far</span></h2>
+    <div class="muted" style="font-size:13px;margin-bottom:8px">Plan's backtest for comparison: ${E.backtest.cagr}% a year, worst fall ${E.backtest.max_dd}%, Sharpe ${E.backtest.sharpe}. Measures that need more data stay blank until there is enough, so a few days never pass for evidence.</div>` +
+    groups.map(g => `<h2 style="font-size:14px;margin:14px 0 4px">${esc(g)}</h2><div class="tblwrap"><table><thead><tr><th class="l">Measure</th><th>Value</th><th class="l">How it is calculated</th></tr></thead><tbody>` +
+      M.filter(m => m.group === g).map(m => `<tr><td class="l" style="white-space:normal">${esc(m.label)}${m.note && m.value != null ? `<br><small class="muted">${esc(m.note)}</small>` : ""}</td><td>${fmt(m)}</td><td class="fm">${esc(m.formula)}</td></tr>`).join("") + "</tbody></table></div>").join("") + "</div>";
+}
+function formulasCard(E) {
+  return `<div class="card sec"><h2>The strategy's own formulas</h2>` + (E.formulas || []).map(f => `<div class="row"><span class="t" style="min-width:130px"><b>${esc(f.name)}</b></span><div style="font-size:13px">${esc(f.text)}</div></div>`).join("") + `</div>`;
+}
+function dataCard(E) {
+  return `<div class="card sec"><h2>Data files</h2><div class="muted" style="font-size:13px;margin-bottom:8px">Two datasets are kept apart on purpose: trade-level results and portfolio-level results are not the same thing (overlapping trades, cash and changing position sizes all matter). Returns use adjusted prices; trade values use the raw prices the book traded at, with corporate actions listed in the ledger.</div>` +
+    E.datasets.map(d => `<div class="row"><a href="${d.file}" download><b>${esc(d.file.split("/").pop())}</b></a><div><span class="muted">${esc(d.what)} · ${d.rows} rows</span></div></div>`).join("") +
+    `<div class="row"><b>Ledger check</b><div>${E.recon.ok ? '<span class="pill g">equity = cash + stock values on every day</span>' : '<span class="pill r">differs on ' + esc(E.recon.days.join(", ")) + "</span>"}</div></div>
+    <div class="row"><a href="ohlc.json"><b>ohlc.json</b></a><div class="muted">daily / weekly / monthly OHLC with the 200-day, 50-week and 10-month EMAs</div></div>
+    <div class="row"><a href="analytics.json"><b>analytics.json</b></a><div class="muted">MFE / MAE, heat, correlation</div></div>
+    <div class="row"><a href="ranks.json"><b>ranks.json</b></a><div class="muted">daily rank board</div></div>
+    <div class="row"><a href="evidence.json"><b>evidence.json</b></a><div class="muted">checks, maths, indicator series · updated ${esc(E.updated_at)}</div></div></div>`;
+}
+// ---- charts tab: one small chart per holding with the plan's lines, and the Nifty 500 with the gate line first
+function chartsPane(E) {
+  const syms = ["NIFTY500", ...[...new Set((E.checks || []).filter(c => c.status === "open").map(c => c.symbol))]];
+  return `<div class="card sec"><h2>Charts with the plan's indicator lines <span class="muted" style="font-weight:400">tap a chart for candles, weekly and monthly views</span></h2>
+    <div class="muted" style="font-size:13px;margin-bottom:8px">Nifty 500: the line that decides the market gate is its <b>200-day average</b> (stocks are held only while the index is above it). Stocks: the <b>200-day EMA</b> is the exit line, and the buy needs the stock to beat the index over 126 days. Green triangles are your paper buys.</div>
+    <div class="minis">${syms.map(sy => `<div class="mini" data-sym="${esc(sy)}"><div style="display:flex;justify-content:space-between;gap:6px"><b>${sy === "NIFTY500" ? "Nifty 500" : esc(sy)}</b><span id="ms-${esc(sy)}"></span></div><div class="cv"><canvas id="mc-${esc(sy)}"></canvas></div></div>`).join("")}</div></div>`;
+}
+function drawMinis(E) {
+  const ids = [...document.querySelectorAll(".minis .mini")].map(x => x.dataset.sym);
+  const go = () => ids.forEach(sy => {
+    const I = E.ind && E.ind[sy], cv = document.getElementById("mc-" + sy); if (!I || !cv) return;
+    const n = Math.min(120, I.d.length), sl = a => a.slice(-n), labels = sl(I.d), idx = sy === "NIFTY500";
+    const price = idx ? sl(I.close) : sl(I.adj), line = idx ? sl(I.sma200) : sl(I.ema200);
+    const last = price.at(-1), ref = line.at(-1), above = last != null && ref != null && last > ref;
+    const buys = (E.markers && E.markers[sy] || []).filter(m => m.side === "BUY"), bm = labels.map(d => { const b = buys.find(m => m.d === d); return b ? b.px : null; });
+    const st = document.getElementById("ms-" + sy); if (st) st.innerHTML = ref == null ? "" : `<span class="pill ${above ? "g" : "r"}">${above ? "above" : "below"} ${idx ? "200-day avg" : "200-day EMA"} ${pct((last / ref - 1) * 100, 1)}</span>`;
+    const ds = [{ label: idx ? "Close" : "Adjusted close", data: price, borderColor: css("--accent"), borderWidth: 1.6, pointRadius: 0, tension: .1 },
+                { label: idx ? "200-day average (gate)" : "200-day EMA (exit line)", data: line, borderColor: css("--warn"), borderWidth: 1.8, pointRadius: 0, borderDash: idx ? [] : [4, 3] }];
+    if (buys.length) ds.push({ label: "Paper buy", data: bm, borderColor: "transparent", backgroundColor: css("--gain"), pointStyle: "triangle", pointRadius: 6, showLine: false });
+    mkChart("mc-" + sy, { type: "line", data: { labels, datasets: ds }, options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { display: false } },
+      scales: { x: { display: false }, y: { ticks: { color: css("--muted"), maxTicksLimit: 4, font: { size: 10 } }, grid: { color: css("--line") } } } } });
+  });
+  if (typeof Chart === "undefined") return; go();
 }
 function trendCard(A) {
   const t = A.trend || []; if (!t.length) return "";

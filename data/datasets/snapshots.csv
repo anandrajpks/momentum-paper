@@ -1,0 +1,5 @@
+date,equity,cash,invested,invested_pct,n_holdings,daily_return_pct,cum_return_pct,peak,drawdown_pct,vol_20d_ann_pct,bench_close,bench_return_pct,bench_cum_pct,excess_return_pct,top_holding,sector_alloc,recon_diff
+2026-12-08,50000.0,50000.0,0.0,0.0,0,,0.0,50000.0,0.0,,24287.6,,0.0,,,{},0.0
+2026-12-09,49852.25,293.0,49559.25,99.41,10,-0.2955,-0.2955,50000.0,-0.2955,,24307.75,0.083,0.083,-0.3785,GLENMARK,"{""Healthcare"": 30.2, ""Consumer Services"": 20.8, ""Automobile and Auto Components"": 20.7, ""Financial Services"": 18.7, ""Capital Goods"": 9.1}",0.0
+2026-12-10,49157.55,293.05,48864.45,99.4,10,-1.3935,-1.6849,50000.0,-1.6849,,24111.9,-0.8057,-0.7234,-0.5878,GLENMARK,"{""Healthcare"": 30.2, ""Automobile and Auto Components"": 20.8, ""Consumer Services"": 20.7, ""Financial Services"": 18.7, ""Capital Goods"": 9.0}",0.05
+2026-12-11,49322.75,293.1,49029.65,99.41,10,0.3361,-1.3545,50000.0,-1.3545,,24227.25,0.4784,-0.2485,-0.1423,GLENMARK,"{""Healthcare"": 30.0, ""Automobile and Auto Components"": 20.9, ""Consumer Services"": 20.9, ""Financial Services"": 18.9, ""Capital Goods"": 8.7}",0.0
