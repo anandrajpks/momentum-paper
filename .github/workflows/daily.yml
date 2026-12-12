@@ -83,6 +83,11 @@ jobs:
           PYTHONUNBUFFERED: "1"
         run: python rank_snapshot.py
 
+      - name: Build the datasets, checks and maths
+        if: ${{ (inputs.mode || 'run') == 'run' || inputs.mode == 'report' }}
+        continue-on-error: true
+        run: python -c "import evidence_tools as e, sys; sys.exit(0 if e.build('data', 'docs') else 1)"
+
       - name: Publish the dashboard data
         if: ${{ (inputs.mode || 'run') != 'selftest' }}
         run: |
