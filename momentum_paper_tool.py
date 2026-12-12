@@ -83,6 +83,7 @@ PCFG = dict(
     ALLOW_RULE_CHANGE=False,          # True only if you knowingly restart with changed rules (start a new folder instead)
     REAL_LOG="real_trades.csv",       # your actual Zerodha trades: date,symbol,side,qty,price,charges,note
     SHOW_CHART=True,
+    NSE=True,                         # newest index day from NSE when Yahoo is late; Yahoo stays the backup (see nse_data.py)
     DASHBOARD=True,                   # write dashboard.json for the Google Apps Script web page after every run
 )
 # the v4 rules that must not change while paper trading
@@ -1626,6 +1627,12 @@ def main():
         cfg["UNIVERSE_CSV"] = ensure_universe(folder)
     data = v4.load_data(cfg)
     data = v4.refresh_prices(data, cfg)
+    if pc.get("NSE", True):
+        try:
+            import nse_data
+            data = nse_data.patch_bench(data)
+        except Exception as e:
+            print("NSE step skipped:", type(e).__name__, e)
     if mode == "report":
         f = v4.prepare(data, cfg)
         rules = ["close", "open"] if pc["FILL_RULE"] == "both" else [pc["FILL_RULE"]]

@@ -143,6 +143,13 @@ def capture(folder, symbols, last_ok, download=None, backfill_days=HISTORY_DAYS,
         if not frames:
             log("OHLC: nothing downloaded (Yahoo unreachable?). The paper book is not affected."); return res
         new = _clean(pd.concat(frames, ignore_index=True), last_ok)
+        try:                                   # NSE's own end-of-day files for the newest days; Yahoo stays the backup
+            import nse_data
+            recent = [d for d in pd.date_range(end_ref - pd.Timedelta(days=7), end_ref, freq="D") if d.weekday() < 5]
+            new, _ = nse_data.override_recent(new, syms, INDEX_NAME, recent, log=log)
+            new = _clean(new, last_ok)
+        except Exception as e:
+            log(f"NSE step skipped: {type(e).__name__}: {e}")
         res["missing"] = sorted(set(syms) - set(new["symbol"]))
         res["rows"] = len(new)
         if new.empty:
