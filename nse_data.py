@@ -19,7 +19,8 @@ INDEX_NAMES = ("nifty 500",)
 INDEX_TOL = 0.03          # an NSE index close more than 3% away from Yahoo's for the same day is not used
 STOCK_TOL = 0.01          # an NSE stock close more than 1% away from Yahoo's (split, bonus) is not used
 
-def default_get(url, timeout=25, tries=2):
+LAST_ERR = {}
+def default_get(url, timeout=25, tries=3):
     try:
         import requests
     except Exception:
@@ -28,13 +29,14 @@ def default_get(url, timeout=25, tries=2):
     for k in range(tries):
         try:
             r = s.get(url, timeout=timeout)
+            LAST_ERR[url] = f"HTTP {r.status_code}, {len(r.content)} bytes"
             if r.status_code == 200 and len(r.content) > 200:
                 return r.content
-            if r.status_code in (403, 404):
-                return None                      # not published yet, a holiday, or blocked: no point retrying
-        except Exception:
-            pass
-        time.sleep(1.5)
+            if r.status_code == 404:
+                return None                      # not published yet or a holiday: no point retrying
+        except Exception as e:
+            LAST_ERR[url] = f"{type(e).__name__}: {str(e)[:80]}"
+        time.sleep(2.0 * (k + 1))
     return None
 
 def _num(x):
@@ -110,6 +112,7 @@ def patch_bench(data, getter=None, log=print, lookback=3):
         for d in days:
             bar = index_bar(d, getter)
             if bar is None:
+                log(f"NSE index {d.date()}: no usable file ({LAST_ERR.get(IDX_URL.format(d=d), 'unreadable or no Nifty 500 row')})")
                 if d > bl:
                     break                                           # cannot skip a day
                 continue
@@ -122,6 +125,7 @@ def patch_bench(data, getter=None, log=print, lookback=3):
                     continue
             bench.loc[d, ["High", "Low", "Close"]] = [bar["high"], bar["low"], bar["close"]]
             changed.append(d.date())
+        log(f"NSE index check: Yahoo index ends {bl.date()}, stocks end {sl.date()}, days looked at {[x.date().isoformat() for x in days]}")
         if changed:
             bench = bench.sort_index()
             log(f"NSE index: Nifty 500 bars for {', '.join(map(str, changed))} taken from NSE (Yahoo is the backup).")
