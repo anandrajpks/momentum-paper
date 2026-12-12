@@ -1631,6 +1631,7 @@ def main():
         try:
             import nse_data
             data = nse_data.patch_bench(data)
+            data = nse_data.patch_stocks(data)
         except Exception as e:
             print("NSE step skipped:", type(e).__name__, e)
     if mode == "report":
