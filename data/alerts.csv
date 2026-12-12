@@ -21,13 +21,3 @@ date,run_id,level,kind,text
 2026-12-10,20261212-041024,WARNING,STALE PRICES,"prices end 2026-12-10 but the last close should be 2026-12-11 (a holiday, or Yahoo has not published yet). Run again later."
 2026-12-10,20261212-041738,REVIEW,UNEXPLAINED REVISION,GLAND: yesterday's stored close 3442.00 now reads 3368.40 (x1.022); not a clean split ratio. Quantity NOT changed: check by hand.
 2026-12-10,20261212-041738,REVIEW,UNEXPLAINED REVISION,NYKAA: yesterday's stored close 379.70 now reads 370.10 (x1.026); not a clean split ratio. Quantity NOT changed: check by hand.
-2026-12-11,20261212-041738,WARNING,MISSING PRICE,LAURUSLABS: no close on 2026-12-11; valued at last good price 2751.5
-2026-12-11,20261212-041738,WARNING,MISSING PRICE,SANSERA: no close on 2026-12-11; valued at last good price 5331.60009765625
-2026-12-11,20261212-041738,WARNING,MISSING PRICE,SONACOMS: no close on 2026-12-11; valued at last good price 974.4500122070312
-2026-12-11,20261212-041738,WARNING,MISSING PRICE,GLAND: no close on 2026-12-11; valued at last good price 3442.0
-2026-12-11,20261212-041738,WARNING,MISSING PRICE,LENSKART: no close on 2026-12-11; valued at last good price 710.3499755859375
-2026-12-11,20261212-041738,WARNING,MISSING PRICE,KOTAKBANK: no close on 2026-12-11; valued at last good price 513.0499877929688
-2026-12-11,20261212-041738,WARNING,MISSING PRICE,MCX: no close on 2026-12-11; valued at last good price 4074.10009765625
-2026-12-11,20261212-041738,WARNING,MISSING PRICE,CPPLUS: no close on 2026-12-11; valued at last good price 4414.0
-2026-12-11,20261212-041738,WARNING,MISSING PRICE,GLENMARK: no close on 2026-12-11; valued at last good price 3001.39990234375
-2026-12-11,20261212-041738,WARNING,MISSING PRICE,NYKAA: no close on 2026-12-11; valued at last good price 379.70001220703125
