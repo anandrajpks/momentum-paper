@@ -135,6 +135,48 @@ def patch_bench(data, getter=None, log=print, lookback=3):
         log(f"NSE index patch skipped: {type(e).__name__}: {e}")
         return data
 
+def patch_stocks(data, getter=None, log=print, lookback=3):
+    """Fills stock prices that Yahoo does not have yet for the newest days (empty cells only; Yahoo values are never replaced)."""
+    try:
+        fields = {"High": "high", "Low": "low", "Close": "close", "Adj Close": "close", "Volume": "volume"}
+        if "Adj Close" not in data:
+            return data
+        ac = data["Adj Close"]
+        bl = data["bench"]["Close"].dropna().index.max()
+        days = [d for d in _weekdays(bl - pd.Timedelta(days=lookback + 2), bl) if d in set(data["bench"].index)][-(lookback + 1):]
+        total = 0
+        new = {k: data[k].copy() for k in fields}
+        for d in days:
+            have = new["Close"].loc[d].notna().sum() if d in new["Close"].index else 0
+            if have >= 0.9 * new["Close"].shape[1]:
+                continue
+            bh = bhavcopy(d, getter)
+            if bh is None:
+                log(f"NSE stocks {d.date()}: no usable file ({LAST_ERR.get(BHAV_URL.format(d=d), 'unreadable')}); Yahoo gaps stay")
+                continue
+            bh = bh.set_index("symbol")
+            n = 0
+            for f, col in fields.items():
+                df = new[f]
+                if d not in df.index:
+                    df.loc[d] = np.nan
+                    df.sort_index(inplace=True)
+                cols = [c for c in df.columns if c in bh.index and pd.isna(df.at[d, c])]
+                if cols:
+                    df.loc[d, cols] = bh.loc[cols, col].values
+                    if f == "Close":
+                        n = len(cols)
+                new[f] = df
+            total += n
+            log(f"NSE stocks {d.date()}: {n} empty Yahoo prices filled from NSE")
+        if total:
+            data = dict(data)
+            data.update(new)
+        return data
+    except Exception as e:
+        log(f"NSE stock fill skipped: {type(e).__name__}: {e}")
+        return data
+
 def override_recent(new, symbols, index_name, days, getter=None, log=print):
     """For the OHLC store: `new` is Yahoo's long frame (date, symbol, open, high, low, close, adj_close, volume). For each recent day,
     NSE's numbers replace Yahoo's when they agree within 1% (stocks) and are added when Yahoo has no row. Returns (frame, counts)."""
@@ -187,6 +229,20 @@ def override_recent(new, symbols, index_name, days, getter=None, log=print):
 
 # ------------------------------------------------------------------ tests ------
 def selftest():
+    # stock fill: Yahoo lacks the newest day for most names
+    import io as _io, zipfile as _z
+    idx = pd.to_datetime(["2026-12-10", "2026-12-11"]); cols = ["AAA", "BBB"] + [f"X{i}" for i in range(400)]
+    mk = lambda v: pd.DataFrame([[v] * len(cols), [np.nan] * len(cols)], index=idx, columns=cols)
+    d0 = {k: mk(10.0) for k in ["High", "Low", "Close", "Adj Close", "Volume"]}
+    d0["bench"] = pd.DataFrame({"High": [1, 1], "Low": [1, 1], "Close": [1, 1]}, index=idx)
+    rows = ["TckrSymb,SctySrs,OpnPric,HghPric,LwPric,ClsPric,TtlTradgVol"] + [f"{c},EQ,10,11,9,10.5,100" for c in cols]
+    buf = _io.BytesIO(); zz = _z.ZipFile(buf, "w"); zz.writestr("a.csv", "\n".join(rows)); zz.close()
+    out = patch_stocks(d0, getter=lambda u: buf.getvalue() if "BhavCopy" in u else None, log=lambda *a: None)
+    ok = out["Close"].loc["2026-12-11", "AAA"] == 10.5 and out["Close"].loc["2026-12-10", "AAA"] == 10.0
+    print("PASS" if ok else "FAIL", "stock fill from NSE")
+    if not ok:
+        raise SystemExit(1)
+
     import io as _io
     ok = True
     def check(name, cond):
