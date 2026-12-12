@@ -133,6 +133,23 @@ def capture(folder, symbols, last_ok, download=None, backfill_days=HISTORY_DAYS,
                     log(f"OHLC batch {i // batch + 1} failed ({type(e).__name__}: {e})" + ("; retrying" if attempt == 0 else ""))
             if df is not None and len(df):
                 df = df.copy(); df["symbol"] = df["symbol"].str.replace(r"\.NS$", "", regex=True); frames.append(df)
+        got = set(pd.concat(frames, ignore_index=True)["symbol"].str.replace(r"\.NS$", "", regex=True)) if frames else set()
+        lost = [x for x in syms if x not in got]
+        if frames and lost:                    # Yahoo sometimes returns an empty column for a stock that exists: ask again, in smaller groups
+            import time as _t
+            _t.sleep(3)
+            for i in range(0, len(lost), 25):
+                try:
+                    df = download([x + ".NS" for x in lost[i:i + 25]], start)
+                except Exception:
+                    df = None
+                if df is not None and len(df):
+                    df = df.copy(); df["symbol"] = df["symbol"].str.replace(r"\.NS$", "", regex=True); frames.append(df)
+            got2 = set(pd.concat(frames, ignore_index=True)["symbol"])
+            still = [x for x in syms if x not in got2]
+            log(f"OHLC: {len(lost)} stocks had no data at first; {len(lost) - len(still)} came back on the retry" + (f"; still missing: {', '.join(still[:12])}" if still else ""))
+            if len(still) > max(5, 0.05 * len(syms)):
+                log(f"OHLC WARNING: {len(still)} of {len(syms)} stocks have no data today. Yahoo is probably returning partial data; check the run log.")
         for t in INDEX_TICKERS:
             try:
                 df = download([t], start)

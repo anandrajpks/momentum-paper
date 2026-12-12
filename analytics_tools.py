@@ -68,7 +68,7 @@ def excursions(folder, bars):
             row.update(mfe_price=_f(hi["high"], 2), mfe_pct=_f(max(mfe, 0), 2), mfe_date=str(hi["date"].date()),
                        mae_price=_f(lo["low"], 2), mae_pct=_f(min(mae, 0), 2), mae_date=str(lo["date"].date()),
                        giveback_pct=_f((hi["high"] - last_px) / hi["high"] * 100, 2),
-                       capture=_f(((last_px / e - 1) / (hi["high"] / e - 1)) if hi["high"] > e * 1.0005 else None, 2))
+                       capture=_f(min(1.0, max(0.0, (last_px / e - 1) / (hi["high"] / e - 1))) if hi["high"] > e * 1.01 else None, 2))
             if b["date"].min() > t["entry_date"] + pd.Timedelta(days=5):
                 row["note"] = "OHLC history starts after the buy; excursions are partial"
         out.append(row)

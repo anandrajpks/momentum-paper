@@ -165,7 +165,7 @@ function render() {
   <div class="grid2">
     <div class="card"><h2>Portfolio value
       <span class="seg" id="viewseg"><button data-v="D">Daily</button><button data-v="W">Weekly</button><button data-v="M">Monthly</button></span></h2>
-      <label class="cmp"><input type="checkbox" id="cmpOn"> Compare with Nifty 500 <span class="muted">(both start at 100)</span></label> <span id="cmpNote" class="muted"></span>
+      <label class="cmp"><input type="checkbox" id="cmpOn"> Compare with Nifty 500 and equal-weight stocks <span class="muted">(all start at 100)</span></label> <span id="cmpNote" class="muted"></span>
       <div class="chartbox"><canvas id="cValue"></canvas></div>
       <h2 style="margin-top:14px" id="pnlTitle">Gain / loss</h2>
       <div class="chartbox sm"><canvas id="cPnl"></canvas></div>
@@ -241,7 +241,7 @@ function drawValue() {
   const d = DATA, s = sample(d.series, view), labels = s.map(r => r.date);
   const cb = $("#cmpOn"); cb.checked = cmpOn;
   cb.onchange = () => { cmpOn = cb.checked; try { localStorage.setItem("cmpOn", cmpOn ? "1" : "0"); } catch (e) {} drawValue(); };
-  if (cmpOn) { loadOhlc().then(() => drawCompare(s, labels), e => { $("#cmpNote").textContent = "Index data not available yet (" + (e.message || e) + ")"; drawPlain(s, labels); }); return; }
+  if (cmpOn) { Promise.all([loadOhlc(), EV ? 0 : getJson("evidence.json").then(e => (EV = e), () => 0)]).then(() => drawCompare(s, labels), e => { $("#cmpNote").textContent = "Index data not available yet (" + (e.message || e) + ")"; drawPlain(s, labels); }); return; }
   $("#cmpNote").textContent = ""; drawPlain(s, labels);
 }
 function drawCompare(s, labels) {
@@ -250,9 +250,13 @@ function drawCompare(s, labels) {
   const d0 = all[0].date, b0 = at(d0); if (b0 == null) { $("#cmpNote").textContent = "Nifty 500 data does not reach back to the start date."; return drawPlain(s, labels); }
   const paper = s.map(r => r.value / all[0].value * 100), idx = s.map(r => { const v = at(r.date); return v == null ? null : v / b0 * 100; });
   const lp = paper.at(-1), li = idx.at(-1);
-  $("#cmpNote").innerHTML = `Paper <b class="${sgn(lp - 100)}">${pct(lp - 100)}</b> · Nifty 500 <b class="${sgn(li - 100)}">${pct(li - 100)}</b> · difference <b class="${sgn(lp - li)}">${pct(lp - li)}</b> since ${esc(d0)}`;
+  let ewl = null, ewTxt = "";
+  if (EV && EV.ew && EV.ew.d.length) { const ed = EV.ew.d, ev = EV.ew.v, atE = dt => { let v = null; for (let k = 0; k < ed.length; k++) { if (ed[k] <= dt) v = ev[k]; else break; } return v; }, e0 = atE(d0);
+    if (e0) { ewl = s.map(r => { const v = atE(r.date); return v == null ? null : v / e0 * 100; }); const le = ewl.at(-1); if (le != null) ewTxt = ` · equal-weight stocks <b class="${sgn(le - 100)}">${pct(le - 100)}</b> (strategy minus them <b class="${sgn(lp - le)}">${pct(lp - le)}</b>)`; } }
+  $("#cmpNote").innerHTML = `Paper <b class="${sgn(lp - 100)}">${pct(lp - 100)}</b> · Nifty 500 <b class="${sgn(li - 100)}">${pct(li - 100)}</b> · difference <b class="${sgn(lp - li)}">${pct(lp - li)}</b>${ewTxt} since ${esc(d0)}`;
   const ds = [{ label: "Paper strategy", data: paper, borderColor: css("--accent"), backgroundColor: css("--accent") + "22", fill: false, tension: .15, pointRadius: s.length < 40 ? 3 : 0, borderWidth: 2 },
               { label: "Nifty 500", data: idx, borderColor: css("--warn"), pointRadius: s.length < 40 ? 3 : 0, borderWidth: 2, fill: false, tension: .15 }];
+  if (ewl) ds.push({ label: "Equal-weight stocks (today's list)", data: ewl, borderColor: css("--muted"), borderDash: [5, 4], pointRadius: 0, borderWidth: 1.6, fill: false, tension: .15 });
   mkChart("cValue", { type: "line", data: { labels, datasets: ds }, options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
     plugins: { legend: { labels: { color: css("--muted"), boxWidth: 14 } }, tooltip: { callbacks: { label: c => c.dataset.label + ": " + c.parsed.y.toFixed(2) + " (" + pct(c.parsed.y - 100) + ")" } } },
     scales: { x: axisOpts(), y: { ...axisOpts(), ticks: { color: css("--muted"), callback: v => v.toFixed(Math.abs(v - 100) < 5 ? 1 : 0) } } } } });
@@ -624,7 +628,7 @@ function excursionCard(A) {
       <td>${x.now_price == null ? "–" : inr(x.now_price, 2)}<br><small class="${sgn(x.now_pct || 0)}">${pct(x.now_pct)}</small></td>
       <td>${x.giveback_pct == null ? "–" : x.giveback_pct.toFixed(1) + "%"}</td><td>${x.capture == null ? "–" : Math.round(x.capture * 100) + "%"}</td><td>${x.days ?? "–"}</td></tr>${x.note ? `<tr><td colspan="8" class="muted" style="text-align:left;font-size:12px">${esc(x.symbol)}: ${esc(x.note)}</td></tr>` : ""}`).join("")
       : '<tr><td colspan="8" class="muted">No trades yet.</td></tr>') + `</tbody></table></div>
-    <div class="muted" style="font-size:12.5px;margin-top:6px">MFE = highest price reached after the buy, MAE = lowest. They use each day's High and Low, starting the day after the buy (the buy is at the close). "Kept" is today's gain divided by the best gain reached. Small numbers early on are normal.</div></div>`;
+    <div class="muted" style="font-size:12.5px;margin-top:6px">MFE = highest price reached after the buy, MAE = lowest. They use each day's High and Low, starting the day after the buy (the buy is at the close). "Kept" is today's gain divided by the best gain reached: 0% means it gave the whole run back (or is below the buy price), and it is left blank when the best run was under 1%, because the ratio means nothing on a tiny run.</div></div>`;
 }
 function heatCard(A) {
   const H = A.heat || {}, p = H.portfolio, st = H.stocks || [];
