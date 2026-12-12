@@ -538,7 +538,7 @@ function exitWatchCard(E) {
     <div class="tblwrap"><table><thead><tr><th class="l">Stock</th><th>Above 200-day EMA by</th><th>Rank (sell if worse than ${E.plan.EXIT_RANK})</th><th>Market gate</th><th>Any exit test hit?</th></tr></thead><tbody>` +
     cs.map(c => { const t = c.exit, e1 = t[0], e2 = t[1], e3 = t[2], hit = c.exit_triggered.length;
       const cush = (e1.value.match(/\(([+-][\d.]+)%\)/) || [])[1];
-      return `<tr><td class="l"><b class="symlink" data-sym="${esc(c.symbol)}">${esc(c.symbol)}</b></td><td class="${e1.ok ? "loss" : "gain"}">${cush ? pct(+cush, 1) : "–"}</td><td class="${e2.ok ? "loss" : ""}">${esc(e2.value)}</td><td>${e3.ok ? '<span class="pill r">OFF</span>' : '<span class="pill g">ON</span>'}</td><td>${hit ? '<span class="pill r">' + hit + ' hit</span>' : '<span class="pill g">none</span>'}</td></tr>`; }).join("") +
+      return `<tr><td class="l"><b class="symlink" data-sym="${esc(c.symbol)}">${esc(c.symbol)}</b></td><td class="${e1.ok ? "loss" : "gain"}">${cush ? pct(+cush, 1) : "–"}</td><td class="${e2.ok ? "loss" : ""}">${esc(e2.value)}</td><td>${e3.ok ? '<span class="pill r">OFF</span>' : '<span class="pill g">ON</span>'}</td><td style="white-space:normal;text-align:left">${hit ? c.exit_triggered.map(n => `<span class="pill r">${esc(n)}</span>`).join(" ") + `<br><small class="muted">${c.exit_triggered.some(n => /Rank/.test(n)) ? "rank test is acted on at the next month-end review" : "acted on at the week end"}</small>` : '<span class="pill g">none</span>'}</td></tr>`; }).join("") +
     `</tbody></table></div><div class="muted" style="font-size:12.5px;margin-top:6px">A bigger cushion above the 200-day EMA means the weekly exit test is further away. The rank test is checked at month end, the other two every week.</div></div>`;
 }
 function tradeACard(E) {
@@ -657,13 +657,17 @@ function heatCard(A) {
 }
 function rankCard(R) {
   const rows = R.rows || [], dlt = (h, k) => { const a = h.at(-1), b = h.at(-1 - k); return a == null || b == null ? null : b - a; };   // positive = moved up
-  const arrow = v => v == null ? "–" : v > 0 ? `<span class="gain">▲${v}</span>` : v < 0 ? `<span class="loss">▼${-v}</span>` : "·";
-  return `<div class="card sec"><h2>Rank board <span class="muted" style="font-weight:400">as of ${esc(R.asof)} · ${R.n_eligible} stocks pass the rules · a held stock is sold when it falls below rank ${R.exit_rank}</span></h2>
-    <div class="tblwrap"><table><thead><tr><th>Rank</th><th class="l">Stock</th><th>Score</th><th>6m</th><th>12m</th><th>1 day</th><th>5 days</th><th>Last ${R.dates.length} days</th></tr></thead><tbody>` +
-    rows.map(x => { const out = x.held && (x.rank == null || x.rank > R.exit_rank);
-      return `<tr><td>${x.rank ?? "–"}</td><td class="l"><b class="symlink" data-sym="${esc(x.symbol)}">${esc(x.symbol)}</b> ${x.held ? '<span class="tag BUY">held</span>' : ""}${out ? ' <span class="tag SELL">below cut-off</span>' : ""}<br><small class="muted">${esc(x.sector)}</small></td>
-      <td>${x.score == null ? "–" : x.score.toFixed(2)}</td><td class="${sgn(x.r6 || 0)}">${x.r6 == null ? "–" : pct(x.r6, 0)}</td><td class="${sgn(x.r12 || 0)}">${x.r12 == null ? "–" : pct(x.r12, 0)}</td><td>${arrow(dlt(x.hist, 1))}</td><td>${arrow(dlt(x.hist, 5))}</td><td>${spark(x.hist)}</td></tr>`; }).join("") + `</tbody></table></div>
-    <div class="muted" style="font-size:12.5px;margin-top:6px">The strategy's own momentum score, before the live screens (surveillance list, losses, price too high for a slot), so a top-ranked stock may still be skipped. The sparkline goes up when the rank improves.</div></div>`;
+  const arrow = v => v == null ? '<span class="muted">needs more days</span>' : v > 0 ? `<span class="gain">▲${v}</span>` : v < 0 ? `<span class="loss">▼${-v}</span>` : "·";
+  const skip = {}; (DATA.signals || []).forEach(sg => Object.entries(sg.skipped || {}).forEach(([k, v]) => { if (!(k in skip)) skip[k] = [v, sg.date]; }));
+  const short = v => /too much for/.test(v) ? "one share costs more than the slot" : /ASM|GSM|surveillance/i.test(v) ? v.replace("on NSE surveillance list ", "surveillance ").replace(/[()]/g, "") : /loss/.test(v) ? "loss-making last year" : v;
+  const days = R.dates.length;
+  return `<div class="card sec"><h2>Rank board <span class="muted" style="font-weight:400">as of ${esc(R.asof)} · ${R.n_eligible} stocks pass the rules today · a held stock is sold when it falls below rank ${R.exit_rank}</span></h2>
+    <div class="tblwrap"><table><thead><tr><th>Rank</th><th class="l">Stock</th><th class="l">Status</th><th>Score</th><th>6m</th><th>12m</th><th>1 day</th><th>5 days</th><th>Last ${days} day${days > 1 ? "s" : ""}</th></tr></thead><tbody>` +
+    rows.map(x => { const out = x.held && (x.rank == null || x.rank > R.exit_rank), sk = skip[x.symbol];
+      const st = x.held ? (out ? '<span class="pill r">held · below cut-off</span>' : '<span class="pill g">held</span>') : sk ? `<span class="pill w" title="${esc(sk[0])} (signal ${esc(sk[1])})">skipped: ${esc(short(sk[0]))}</span>` : x.rank != null && x.rank <= 10 ? '<span class="pill" title="New buys are made only at a review day">top 10 today, not held</span>' : '<span class="muted">candidate</span>';
+      return `<tr><td>${x.rank ?? "–"}</td><td class="l"><b class="symlink" data-sym="${esc(x.symbol)}">${esc(x.symbol)}</b><br><small class="muted">${esc(x.sector)}</small></td><td class="l" style="white-space:normal;max-width:230px">${st}</td>
+      <td>${x.score == null ? "–" : x.score.toFixed(2)}</td><td class="${sgn(x.r6 || 0)}">${x.r6 == null ? "–" : pct(x.r6, 0)}</td><td class="${sgn(x.r12 || 0)}">${x.r12 == null ? "–" : pct(x.r12, 0)}</td><td>${arrow(dlt(x.hist, 1))}</td><td>${arrow(dlt(x.hist, 5))}</td><td>${spark(x.hist) || '<span class="muted">needs 2+ days</span>'}</td></tr>`; }).join("") + `</tbody></table></div>
+    <div class="muted" style="font-size:12.5px;margin-top:6px">The strategy's own momentum score. "Skipped" shows the live screen that kept a top-ranked stock out (surveillance list, loss-making, one share too dear for a ₹5,000 slot), taken from the latest signal that checked it. The rank history has ${days} day${days > 1 ? "s" : ""} so far, so the 5-day change and the sparkline fill in as it grows. The count of stocks passing the rules changes day to day (88 on the 8 Dec buy day).</div></div>`;
 }
 </script>
 </body>
