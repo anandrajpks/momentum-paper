@@ -89,6 +89,18 @@ def write_months(folder, new):
         os.replace(tmp, path); touched.append(ym)
     return touched
 
+EMA_BASIS = "adjusted-v1"      # the averages are computed on dividend/split-adjusted closes, as the plan does, then shown on the raw price scale
+
+def _ema_adj(df, span, key="symbol"):
+    """EMA of the adjusted close per stock, multiplied by close/adjusted close of the same bar so it sits on the raw-price scale
+    (the % a stock is above its average is then exactly the plan's)."""
+    base = df["adj_close"].where(df["adj_close"] > 0).fillna(df["close"])
+    e = base.groupby(df[key]).transform(lambda x: x.ewm(span=span, adjust=False, min_periods=span).mean())
+    return e * df["close"] / base
+
+def _basis_path(folder):
+    return os.path.join(_odir(folder), "ema_basis.txt")
+
 def fill_ema(folder, months):
     """Compute the 200-day exponential average (same formula as the plan: span 200, adjust=False) over the full stored history
     and save it with the bars of the given months."""
@@ -97,13 +109,39 @@ def fill_ema(folder, months):
         return
     allb["date"] = pd.to_datetime(allb["date"])
     allb = allb.sort_values(["symbol", "date"])
-    allb["ema200"] = allb.groupby("symbol")["close"].transform(lambda x: x.ewm(span=EMA_D, adjust=False, min_periods=EMA_D).mean())
+    allb["ema200"] = _ema_adj(allb, EMA_D)
     allb["ym"] = allb["date"].dt.strftime("%Y-%m")
+    try:       # one time: the averages used to be computed on raw closes, so rewrite every month once
+        if not os.path.exists(_basis_path(folder)) or open(_basis_path(folder)).read().strip() != EMA_BASIS:
+            months = sorted(set(allb["ym"]))
+            open(_basis_path(folder), "w").write(EMA_BASIS)
+    except Exception:
+        pass
     for ym in months:
         part = allb[allb["ym"] == ym].sort_values(["date", "symbol"])[OUTCOLS]
         path = os.path.join(_odir(folder), f"daily_{ym}.csv"); tmp = path + ".tmp"
         part.assign(date=part["date"].dt.strftime("%Y-%m-%d")).to_csv(tmp, index=False, float_format="%.4f")
         os.replace(tmp, path)
+
+def revised_symbols(folder, new, skip_last=3, tol=0.001):
+    """Stocks whose OLD prices changed since we stored them (a split, bonus or dividend adjustment re-bases Yahoo's history).
+    Compares the adjusted close on the overlapping days, leaving out the newest days (they may still be provisional)."""
+    try:
+        files = sorted(glob.glob(os.path.join(folder, "ohlc", "daily_*.csv")))[-2:]
+        if not files or new.empty:
+            return []
+        old = pd.concat([pd.read_csv(f, dtype={"symbol": str}) for f in files], ignore_index=True)
+        old["date"] = pd.to_datetime(old["date"])
+        cut = sorted(old["date"].unique())[-skip_last] if old["date"].nunique() > skip_last else old["date"].max()
+        old = old[old["date"] < cut]
+        m = old.merge(new[["date", "symbol", "adj_close"]], on=["date", "symbol"], suffixes=("_old", "_new"))
+        m = m[(m["adj_close_old"] > 0) & (m["adj_close_new"] > 0)]
+        if m.empty:
+            return []
+        r = (m["adj_close_new"] / m["adj_close_old"] - 1).abs().groupby(m["symbol"]).median()
+        return sorted(r[r > tol].index)
+    except Exception:
+        return []
 
 def capture(folder, symbols, last_ok, download=None, backfill_days=HISTORY_DAYS, batch=100, now=None, log=print):
     """Fetch and store daily OHLC for `symbols` and the index. Never raises: returns a summary dict."""
@@ -160,6 +198,29 @@ def capture(folder, symbols, last_ok, download=None, backfill_days=HISTORY_DAYS,
         if not frames:
             log("OHLC: nothing downloaded (Yahoo unreachable?). The paper book is not affected."); return res
         new = _clean(pd.concat(frames, ignore_index=True), last_ok)
+        redo = [x for x in revised_symbols(folder, new) if x != INDEX_NAME and x in set(syms)]
+        if redo and len(redo) <= 60:
+            log(f"OHLC: old prices changed for {len(redo)} stock(s) (split, bonus or dividend): downloading their history again: {', '.join(redo[:10])}")
+            full_start = end_ref - pd.Timedelta(days=backfill_days)
+            try:                                # start no later than the oldest stored day, so no old row is left on the old basis
+                fs_ = sorted(glob.glob(os.path.join(folder, "ohlc", "daily_*.csv")))
+                if fs_:
+                    full_start = min(full_start, pd.to_datetime(pd.read_csv(fs_[0], usecols=["date"])["date"]).min())
+            except Exception:
+                pass
+            fr = []
+            for i in range(0, len(redo), 25):
+                try:
+                    d2 = download([x + ".NS" for x in redo[i:i + 25]], full_start)
+                except Exception:
+                    d2 = None
+                if d2 is not None and len(d2):
+                    d2 = d2.copy(); d2["symbol"] = d2["symbol"].str.replace(r"\.NS$", "", regex=True); fr.append(d2)
+            if fr:
+                full = _clean(pd.concat(fr, ignore_index=True), last_ok)
+                new = pd.concat([new[~new["symbol"].isin(set(full["symbol"]))], full], ignore_index=True)
+        elif redo:
+            log(f"OHLC WARNING: old prices changed for {len(redo)} stocks at once. Not downloading them all again; check the run log.")
         try:                                   # NSE's own end-of-day files for the newest days; Yahoo stays the backup
             import nse_data
             recent = [d for d in pd.date_range(end_ref - pd.Timedelta(days=7), end_ref, freq="D") if d.weekday() < 5]
@@ -200,14 +261,14 @@ def calendar_frames(folder):
     w = _agg(df, "week"); w["week_end"] = w["week"].str.split("/").str[1]
     w["complete"] = pd.to_datetime(w["week_end"]) <= last.normalize()
     w = w.drop(columns=["week"]).rename(columns={"week_end": "week_ending"}).sort_values(["symbol", "week_ending"])
-    w["ema50"] = w.groupby("symbol")["close"].transform(lambda x: x.ewm(span=EMA_W, adjust=False, min_periods=EMA_W).mean())
+    w["ema50"] = _ema_adj(w, EMA_W)
     w = w[["week_ending", "symbol", "open", "high", "low", "close", "adj_close", "volume", "ema50", "first_day", "last_day", "days", "complete"]]
     m = _agg(df, "month").sort_values(["symbol", "month"])
     m["complete"] = (pd.PeriodIndex(m["month"], freq="M").end_time.normalize() < last)
-    m["ema10"] = m.groupby("symbol")["close"].transform(lambda x: x.ewm(span=EMA_M, adjust=False, min_periods=EMA_M).mean())
+    m["ema10"] = _ema_adj(m, EMA_M)
     m = m[["month", "symbol", "open", "high", "low", "close", "adj_close", "volume", "ema10", "first_day", "last_day", "days", "complete"]]
     dd = df.sort_values(["symbol", "date"])
-    dd["ema200"] = dd.groupby("symbol")["close"].transform(lambda x: x.ewm(span=EMA_D, adjust=False, min_periods=EMA_D).mean())
+    dd["ema200"] = _ema_adj(dd, EMA_D)
     L = dd.groupby("symbol").tail(1).set_index("symbol")[["date", "close", "ema200"]]
     L["ema50w"] = w.groupby("symbol")["ema50"].last()
     L["ema10m"] = m.groupby("symbol")["ema10"].last()
