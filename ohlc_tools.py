@@ -59,6 +59,35 @@ def default_download(tickers, start, end=None):
         out.append(df)
     return pd.concat(out, ignore_index=True) if out else pd.DataFrame(columns=COLS)
 
+def phantom_dates(df, share=0.9, min_rows=100):
+    """Days on which (almost) every stock has zero volume: a market holiday or a Yahoo glitch day where the stocks are a frozen copy
+    of the day before. Their bars carry no information and would flatten averages and traded-value medians."""
+    st = df[df["symbol"] != INDEX_NAME]
+    if st.empty:
+        return []
+    g = st.groupby("date").agg(n=("symbol", "count"), z=("volume", lambda v: (v.fillna(0) == 0).mean()))
+    return list(g[(g["n"] >= min_rows) & (g["z"] >= share)].index)
+
+def purge_phantom(folder, log=print):
+    """One-off and then on every run: remove the stock rows of phantom days from the stored months."""
+    allb = read_all(folder)
+    if allb.empty:
+        return 0
+    allb["date"] = pd.to_datetime(allb["date"])
+    bad = phantom_dates(allb)
+    if not bad:
+        return 0
+    drop = allb["date"].isin(bad) & (allb["symbol"] != INDEX_NAME)
+    n = int(drop.sum())
+    keep = allb[~drop]
+    for ym in sorted({d.strftime("%Y-%m") for d in bad}):
+        part = keep[keep["date"].dt.strftime("%Y-%m") == ym].sort_values(["date", "symbol"])
+        path = os.path.join(_odir(folder), f"daily_{ym}.csv"); tmp = path + ".tmp"
+        part.assign(date=part["date"].dt.strftime("%Y-%m-%d")).to_csv(tmp, index=False, float_format="%.4f")
+        os.replace(tmp, path)
+    log(f"OHLC: removed {n} stock bars on {len(bad)} phantom day(s) with no real trading: {', '.join(str(d.date()) for d in bad)}")
+    return n
+
 def _clean(df, last_ok):
     df = df.copy()
     df["date"] = pd.to_datetime(df["date"]).dt.normalize()
@@ -69,6 +98,9 @@ def _clean(df, last_ok):
     # a bar must be internally consistent; Yahoo glitches are kept out of the record rather than fixed
     ok = (df["high"] >= df[["open", "close", "low"]].max(axis=1) * 0.999) & (df["low"] <= df[["open", "close", "high"]].min(axis=1) * 1.001)
     df = df[ok]
+    bad = phantom_dates(df)
+    if bad:
+        df = df[~(df["date"].isin(bad) & (df["symbol"] != INDEX_NAME))]
     return df[COLS]
 
 def write_months(folder, new):
@@ -91,10 +123,23 @@ def write_months(folder, new):
 
 EMA_BASIS = "adjusted-v1"      # the averages are computed on dividend/split-adjusted closes, as the plan does, then shown on the raw price scale
 
+def _plan_clean(base, sym):
+    """price series rebuilt from daily returns with moves above 50% set to zero, scaled to end on the same last price per stock"""
+    r = base.groupby(sym).pct_change(fill_method=None)
+    big = r.abs() > 0.5
+    if not big.any():
+        return base
+    r = r.mask(big, 0.0).fillna(0.0)
+    idx = (1 + r).groupby(sym).cumprod()
+    last_b = base.groupby(sym).transform("last"); last_i = idx.groupby(sym).transform("last")
+    return idx * last_b / last_i
+
 def _ema_adj(df, span, key="symbol"):
     """EMA of the adjusted close per stock, multiplied by close/adjusted close of the same bar so it sits on the raw-price scale
     (the % a stock is above its average is then exactly the plan's)."""
     base = df["adj_close"].where(df["adj_close"] > 0).fillna(df["close"])
+    if span >= 100:        # daily series only: the plan's clean-up of one-day moves above +/-50% (demergers, bad ticks) so the line matches its own
+        base = _plan_clean(base, df[key])
     e = base.groupby(df[key]).transform(lambda x: x.ewm(span=span, adjust=False, min_periods=span).mean())
     return e * df["close"] / base
 
@@ -149,6 +194,10 @@ def capture(folder, symbols, last_ok, download=None, backfill_days=HISTORY_DAYS,
     folder = os.path.abspath(folder)
     res = {"ok": False, "rows": 0, "missing": [], "start": None}
     try:
+        try:
+            purge_phantom(folder, log)
+        except Exception as e:
+            log(f"phantom-day purge skipped: {type(e).__name__}: {e}")
         last = last_stored_date(folder)
         end_ref = pd.Timestamp(last_ok) if last_ok is not None else pd.Timestamp.now().normalize()
         start = (last - pd.Timedelta(days=7)) if last is not None else end_ref - pd.Timedelta(days=backfill_days)
@@ -224,7 +273,7 @@ def capture(folder, symbols, last_ok, download=None, backfill_days=HISTORY_DAYS,
         try:                                   # NSE's own end-of-day files for the newest days; Yahoo stays the backup
             import nse_data
             recent = [d for d in pd.date_range(end_ref - pd.Timedelta(days=7), end_ref, freq="D") if d.weekday() < 5]
-            new, _ = nse_data.override_recent(new, syms, INDEX_NAME, recent, log=log)
+            new, _ = nse_data.override_recent(new, syms, INDEX_NAME, recent, log=log, wide_day=new['date'].max())
             new = _clean(new, last_ok)
         except Exception as e:
             log(f"NSE step skipped: {type(e).__name__}: {e}")
