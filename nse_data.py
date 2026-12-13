@@ -17,7 +17,9 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
            "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9", "Referer": "https://www.nseindia.com/"}
 INDEX_NAMES = ("nifty 500",)
 INDEX_TOL = 0.03          # an NSE index close more than 3% away from Yahoo's for the same day is not used
-STOCK_TOL = 0.01          # an NSE stock close more than 1% away from Yahoo's (split, bonus) is not used
+STOCK_TOL = 0.01          # an NSE stock close more than 1% away from Yahoo's is not used for OLDER days (Yahoo's history is re-based after splits and bonuses)
+LATEST_TOL = 0.25         # for the NEWEST day both sources show the day's real price, so a larger gap means Yahoo's bar is provisional or stale
+LATEST_MIN = 0.0005       # gaps below 0.05% are rounding, not worth changing
 
 LAST_ERR = {}
 BLOCKED = {"n": 0}        # consecutive refusals (403 / network errors); after 4 the rest of this run skips NSE instead of waiting
@@ -176,6 +178,27 @@ def patch_stocks(data, getter=None, log=print, lookback=3):
                 new[f] = df
             total += n
             log(f"NSE stocks {d.date()}: {n} empty Yahoo prices filled from NSE")
+        # the newest day: Yahoo's first version of the day is sometimes provisional or stale (seen: one stock 7% off on the signal day).
+        # On the newest day both sources show the real traded price, whatever happens to older days, so NSE's official close wins.
+        latest = days[-1] if days else bl
+        bh = bhavcopy(latest, getter)
+        if bh is not None:
+            bh = bh.set_index("symbol")
+            cl = new["Close"]
+            if latest in cl.index:
+                cols = [c for c in cl.columns if c in bh.index and pd.notna(cl.at[latest, c])]
+                yv = cl.loc[latest, cols].astype(float); nv = bh.loc[cols, "close"].astype(float)
+                gap = (nv.values / yv.values - 1)
+                fix = [c for c, g in zip(cols, gap) if LATEST_MIN < abs(g) <= LATEST_TOL]
+                far = [c for c, g in zip(cols, gap) if abs(g) > LATEST_TOL]
+                if fix:
+                    for f, col in fields.items():
+                        new[f].loc[latest, fix] = bh.loc[fix, col].values
+                    worst = sorted(fix, key=lambda c: -abs(nv[c] / yv[c] - 1))[:4]
+                    log(f"NSE corrected {len(fix)} Yahoo close(s) on {latest.date()}; largest: " + ", ".join(f"{c} {yv[c]:,.2f} -> {nv[c]:,.2f} ({(nv[c] / yv[c] - 1) * 100:+.1f}%)" for c in worst))
+                    total += len(fix)
+                if far:
+                    log(f"NSE differs by over {LATEST_TOL:.0%} from Yahoo on {latest.date()} for {len(far)} stock(s), kept Yahoo: {', '.join(far[:6])}")
         if total:
             data = dict(data)
             data.update(new)
@@ -184,7 +207,7 @@ def patch_stocks(data, getter=None, log=print, lookback=3):
         log(f"NSE stock fill skipped: {type(e).__name__}: {e}")
         return data
 
-def override_recent(new, symbols, index_name, days, getter=None, log=print):
+def override_recent(new, symbols, index_name, days, getter=None, log=print, wide_day=None):
     """For the OHLC store: `new` is Yahoo's long frame (date, symbol, open, high, low, close, adj_close, volume). For each recent day,
     NSE's numbers replace Yahoo's when they agree within 1% (stocks) and are added when Yahoo has no row. Returns (frame, counts)."""
     new = new.copy()
@@ -205,7 +228,8 @@ def override_recent(new, symbols, index_name, days, getter=None, log=print):
                 if r.symbol in on.index:
                     y = on.loc[r.symbol]
                     y = y.iloc[-1] if isinstance(y, pd.DataFrame) else y
-                    if abs(r.close / y["close"] - 1) <= STOCK_TOL:
+                    tol = LATEST_TOL if (wide_day is not None and d == pd.Timestamp(wide_day).normalize()) else STOCK_TOL
+                    if abs(r.close / y["close"] - 1) <= tol:
                         m = (new["date"] == d) & (new["symbol"] == r.symbol)
                         adj = y["adj_close"] * (r.close / y["close"]) if np.isfinite(y["adj_close"]) else r.close
                         new.loc[m, ["open", "high", "low", "close", "adj_close", "volume"]] = [r.open, r.high, r.low, r.close, adj, r.volume]
@@ -229,7 +253,7 @@ def override_recent(new, symbols, index_name, days, getter=None, log=print):
         new = pd.concat([new, pd.DataFrame(rows)], ignore_index=True)
     if counts["days"]:
         log(f"NSE files used for {counts['days']} recent day(s): {counts['replaced']} stock bars replaced, {counts['added']} added, "
-            f"{counts['kept_yahoo']} kept from Yahoo (price differed by over 1%), index bars {counts['index']}.")
+            f"{counts['kept_yahoo']} kept from Yahoo (price differed by over 1%, or 25% on the newest day), index bars {counts['index']}.")
     else:
         log("NSE files not available for the recent days; Yahoo data used as it is.")
     return new, counts
@@ -247,6 +271,22 @@ def selftest():
     out = patch_stocks(d0, getter=lambda u: buf.getvalue() if "BhavCopy" in u else None, log=lambda *a: None)
     ok = out["Close"].loc["2026-12-11", "AAA"] == 10.5 and out["Close"].loc["2026-12-10", "AAA"] == 10.0
     print("PASS" if ok else "FAIL", "stock fill from NSE")
+    # newest day: a provisional Yahoo close 7% off is corrected, a 50% gap (corporate action?) is kept, small rounding is left alone
+    cols2 = ["AAA", "BBB", "CCC"] + [f"Y{i}" for i in range(400)]
+    idx2 = pd.to_datetime(["2026-12-10", "2026-12-11"])
+    mk2 = lambda v: pd.DataFrame([[v] * len(cols2)] * 2, index=idx2, columns=cols2)
+    d2 = {k: mk2(10.0) for k in ["High", "Low", "Close", "Adj Close", "Volume"]}
+    d2["bench"] = pd.DataFrame({"High": [1, 1], "Low": [1, 1], "Close": [1, 1]}, index=idx2)
+    nse = {"AAA": 10.7, "BBB": 15.0, "CCC": 10.003}
+    rows2 = ["TckrSymb,SctySrs,OpnPric,HghPric,LwPric,ClsPric,TtlTradgVol"] + [f"{c},EQ,10,{max(11, nse.get(c, 10) + 1)},9,{nse.get(c, 10)},100" for c in cols2]
+    buf2 = _io.BytesIO(); z2 = _z.ZipFile(buf2, "w"); z2.writestr("a.csv", "\n".join(rows2)); z2.close()
+    out2 = patch_stocks(d2, getter=lambda u: buf2.getvalue() if "BhavCopy" in u else None, log=lambda *a: None)
+    c2 = out2["Close"]
+    ok2 = (c2.at[idx2[1], "AAA"] == 10.7 and out2["Adj Close"].at[idx2[1], "AAA"] == 10.7 and c2.at[idx2[1], "BBB"] == 10.0
+           and c2.at[idx2[1], "CCC"] == 10.0 and c2.at[idx2[0], "AAA"] == 10.0)
+    print("PASS" if ok2 else "FAIL", "newest-day correction from NSE")
+    if not ok2:
+        raise SystemExit(1)
     if not ok:
         raise SystemExit(1)
 

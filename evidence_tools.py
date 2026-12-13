@@ -46,6 +46,11 @@ class Prices:
         self.idx = "NIFTY500" if "NIFTY500" in self.raw.columns else None
         stk = [c for c in self.raw.columns if c != "NIFTY500"]
         p = self.adj[stk].ffill()
+        r0 = p.pct_change(fill_method=None)
+        big = r0.abs() > 0.5                         # the plan treats a one-day move above 50% as a data error and sets it to zero
+        if big.values.any():
+            idx = (1 + r0.mask(big, 0.0).fillna(0.0)).cumprod().where(p.notna())
+            p = idx * (p.ffill().iloc[-1] / idx.ffill().iloc[-1])      # same last price, jump removed from the past
         self.p = p
         self.ret = p.pct_change(fill_method=None)
         self.ema200 = p.ewm(span=PLAN["EMA_DAYS"], adjust=False, min_periods=PLAN["EMA_DAYS"]).mean()
