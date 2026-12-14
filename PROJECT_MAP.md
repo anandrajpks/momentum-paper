@@ -16,7 +16,7 @@ Real plan: Rs 50,000, 10 stocks, Zerodha. Rules are frozen (fingerprint 2683b59d
 momentum_v4_FINAL_frozen.py (strategy, never edited) <- momentum_paper_tool.py (paper book: state, ledger, dashboard.json) <- nse_data.py (NSE end-of-day files for the newest days, Yahoo is the backup)
 ohlc_run.py -> ohlc_tools.py (daily OHLC store data/ohlc, EMAs) + analytics_tools.py (MFE/MAE, heat, correlation -> docs/analytics.json)
 rank_snapshot.py (daily ranks -> docs/ranks.json) ; evidence_tools.py (datasets + checks + maths -> docs/evidence.json, data/datasets/*.csv)
-.github/workflows/daily.yml runs all of it weekdays 18:30 and 21:00 IST; docs/index.html is the tabbed dashboard.
+.github/workflows/daily.yml runs all of it weekdays at about 18:47, 20:13, 21:07 and 22:41 IST (several tries because GitHub drops scheduled runs); docs/index.html is the tabbed dashboard.
 Code graph: graphify-out/GRAPH_REPORT.md (open graph.html for the picture). Refresh: copy *.py *.md into an empty folder, run `graphify update .`.
 
 ## Data
