@@ -2,8 +2,12 @@ name: Daily paper run
 
 on:
   schedule:
-    - cron: "0 13 * * 1-5"      # 18:30 IST, Monday to Friday
-    - cron: "30 15 * * 1-5"     # 21:00 IST, a second try in case Yahoo was late (it changes nothing if the first run worked)
+    # GitHub often delays or drops scheduled runs, most of all exactly on the hour. So: several tries at odd minutes.
+    # Each run is safe to repeat (a day already recorded is not recorded twice), and the concurrency rule below stops overlaps.
+    - cron: "17 13 * * 1-5"     # 18:47 IST
+    - cron: "43 14 * * 1-5"     # 20:13 IST
+    - cron: "37 15 * * 1-5"     # 21:07 IST
+    - cron: "11 17 * * 1-5"     # 22:41 IST
   workflow_dispatch:            # the "Run workflow" button
     inputs:
       mode:
