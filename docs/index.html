@@ -5,43 +5,48 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Momentum Paper Dashboard</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap">
 <style>
+/* Slate board: an ink band for the standing of the book, quiet ruled sections below (same family as the intraday page). */
 :root{
-  --bg:#f6f7f9; --card:#ffffff; --text:#1b2230; --muted:#667085; --line:#e3e6ec;
-  --gain:#157f4a; --loss:#c23a2b; --gain-bg:#dff3e7; --loss-bg:#f9e0dc; --accent:#2457c5; --warn:#b26a00; --warn-bg:#fdf0d5;
-  --neutral:#d9dde5; --tile-text:#fff;
+  --bg:#eef1f4; --card:#fff; --text:#14202e; --muted:#536173; --line:#d8dee6; --band:#13233a; --band-line:#2c4061; --band-text:#f2f5f9; --band-muted:#aebbcd;
+  --gain:#0b7355; --loss:#b3362c; --gain-bg:#dcefe8; --loss-bg:#f8e1de; --accent:#2b55a8; --warn:#865500; --warn-bg:#fbecc8; --neutral:#e1e6ee; --tile-text:#fff;
+  --band-gain:#5fd3ab; --band-loss:#ff9a8d; --band-warn:#f2c265;
+  --font:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; --num:"IBM Plex Sans Condensed","IBM Plex Sans",system-ui,sans-serif;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
-    --bg:#10141b; --card:#171c25; --text:#e8ebf0; --muted:#98a2b3; --line:#2a3140;
-    --gain:#4cc38a; --loss:#ff7b6b; --gain-bg:#16352a; --loss-bg:#3d2320; --accent:#7ba4ff; --warn:#f0b04a; --warn-bg:#3a2d12; --neutral:#2b3342;
+    --bg:#0d141d; --card:#151f2c; --text:#e6ecf3; --muted:#9dabbd; --line:#273445; --band:#182a45; --band-line:#32486c;
+    --gain:#52c9a0; --loss:#ff8a7c; --gain-bg:#12352c; --loss-bg:#3d211f; --accent:#8db0ff; --warn:#eeb64e; --warn-bg:#382c10; --neutral:#253244;
   }
 }
 :root[data-theme="dark"]{
-  --bg:#10141b; --card:#171c25; --text:#e8ebf0; --muted:#98a2b3; --line:#2a3140;
-  --gain:#4cc38a; --loss:#ff7b6b; --gain-bg:#16352a; --loss-bg:#3d2320; --accent:#7ba4ff; --warn:#f0b04a; --warn-bg:#3a2d12; --neutral:#2b3342;
+  --bg:#0d141d; --card:#151f2c; --text:#e6ecf3; --muted:#9dabbd; --line:#273445; --band:#182a45; --band-line:#32486c;
+  --gain:#52c9a0; --loss:#ff8a7c; --gain-bg:#12352c; --loss-bg:#3d211f; --accent:#8db0ff; --warn:#eeb64e; --warn-bg:#382c10; --neutral:#253244;
 }
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.wrap{max-width:1180px;margin:0 auto;padding:16px}
-header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-bottom:14px}
-h1{font-size:19px;margin:0;font-weight:650;letter-spacing:-.01em}
-.sub{color:var(--muted);font-size:12.5px}
-.chips{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto;align-items:center}
-.chip{padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:var(--neutral);color:var(--text)}
+body{margin:0;background:var(--bg);color:var(--text);font:400 15px/1.5 var(--font);font-variant-numeric:tabular-nums}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+.wrap{max-width:1180px;margin:0 auto;padding:0 16px 40px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;padding:18px 0 10px}
+h1{font-size:20px;margin:0;font-weight:600;letter-spacing:-.01em}
+.sub{color:var(--muted);font-size:13px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto;align-items:center}.chips button{min-height:30px;font-size:13px}
+.chip{padding:2px 8px;border-radius:4px;font-size:12px;font-weight:600;background:var(--neutral);color:var(--text)}
 .chip.on{background:var(--gain-bg);color:var(--gain)} .chip.off,.chip.bad{background:var(--loss-bg);color:var(--loss)} .chip.warn{background:var(--warn-bg);color:var(--warn)}
-button{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:5px 11px;cursor:pointer}
-button:hover{border-color:var(--accent)} button.sel{background:var(--accent);border-color:var(--accent);color:#fff}
-.seg{display:inline-flex;gap:0} .seg button{border-radius:0;margin-left:-1px} .seg button:first-child{border-radius:8px 0 0 8px;margin-left:0} .seg button:last-child{border-radius:0 8px 8px 0}
+button{font:500 14px var(--font);color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:6px;min-height:36px;padding:0 12px;cursor:pointer}
+button:hover{border-color:var(--accent)} button.sel{background:var(--band);border-color:var(--band);color:#fff}
+.seg{display:inline-flex;gap:0} .seg button{border-radius:0;margin-left:-1px} .seg button:first-child{border-radius:6px 0 0 6px;margin-left:0} .seg button:last-child{border-radius:0 6px 6px 0}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
-.kpi .l{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
-.kpi .v{font-size:22px;font-weight:650;margin-top:2px;font-variant-numeric:tabular-nums}
+.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:18px;min-width:0}
+.kpi .l{color:var(--muted);font-size:13px}
+.kpi .v{font:600 24px/1.25 var(--num)}
 .kpi .d{font-size:13px;font-variant-numeric:tabular-nums}
 .gain{color:var(--gain)} .loss{color:var(--loss)} .flat{color:var(--muted)}
-.grid2{display:grid;grid-template-columns:1.5fr 1fr;gap:12px;margin-bottom:12px}
+.grid2{display:grid;grid-template-columns:1.5fr 1fr;gap:14px;margin-bottom:14px;align-items:start}
 @media(max-width:860px){.grid2{grid-template-columns:1fr}}
-.card h2{font-size:14px;margin:0 0 10px;font-weight:650;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.card h2{font-size:16px;margin:0 0 12px;font-weight:600;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .card h2 .seg{margin-left:auto}
 .chartbox{position:relative;height:260px} .chartbox.sm{height:150px}
 #map{position:relative;width:100%;height:330px;border-radius:8px;overflow:hidden;background:var(--bg)}
@@ -51,25 +56,25 @@ button:hover{border-color:var(--accent)} button.sel{background:var(--accent);bor
 .ramp{height:8px;width:150px;border-radius:4px;background:linear-gradient(90deg,var(--loss),var(--neutral),var(--gain))}
 .tblwrap{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
-th,td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
-th{color:var(--muted);font-weight:600;font-size:12px;cursor:default}
+th,td{padding:9px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--muted);font-weight:500;font-size:12.5px;cursor:default;border-bottom:1px solid var(--muted)}
 th:first-child,td:first-child,td.l,th.l{text-align:left}
 td.reason{white-space:normal;text-align:left;min-width:260px;max-width:520px;color:var(--muted);font-size:12.5px}
 tr.click{cursor:pointer} tr.click:hover td{background:var(--bg)}
 tr.why td{white-space:normal;text-align:left;background:var(--bg);color:var(--muted);font-size:12.5px}
-.tag{display:inline-block;padding:1px 8px;border-radius:6px;font-size:11.5px;font-weight:700}
+.tag{display:inline-block;padding:2px 8px;border-radius:4px;font-size:11.5px;font-weight:700}
 .tag.BUY{background:var(--gain-bg);color:var(--gain)} .tag.SELL{background:var(--loss-bg);color:var(--loss)} .tag.CORP_ACTION,.tag.ORDER_FAILED{background:var(--warn-bg);color:var(--warn)}
 .row{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)} .row:last-child{border:0}
 .row .t{color:var(--muted);font-size:12px;min-width:84px}
-.lvl{padding:2px 8px;border-radius:6px;font-size:11.5px;font-weight:700}
+.lvl{padding:2px 8px;border-radius:4px;font-size:11.5px;font-weight:700}
 .lvl.ok{background:var(--gain-bg);color:var(--gain)} .lvl.REVIEW,.lvl.WARNING,.lvl.NOTE{background:var(--warn-bg);color:var(--warn)} .lvl.STOP,.lvl.STOP-RETIRE{background:var(--loss-bg);color:var(--loss)}
 .muted{color:var(--muted)} .banner{background:var(--loss-bg);color:var(--loss);padding:10px 14px;border-radius:10px;margin-bottom:12px;font-weight:600}
 .err{padding:30px;text-align:center;color:var(--muted)}
 footer{color:var(--muted);font-size:12px;margin:18px 0 8px}
 .sec{margin-bottom:12px}
-.tabs{display:flex;gap:4px;overflow-x:auto;margin:0 0 14px;padding-bottom:2px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
-.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:9px 13px;font-weight:600;color:var(--muted);white-space:nowrap}
-.tabs button:hover{color:var(--text)} .tabs button.sel{background:none;color:var(--accent);border-bottom-color:var(--accent)}
+.tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;margin:0 0 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;min-height:44px;padding:0 13px;font-weight:500;color:var(--muted);white-space:nowrap}
+.tabs button:hover{color:var(--text)} .tabs button.sel{background:none;color:var(--text);font-weight:600;border-bottom-color:var(--accent)}
 .pane{display:none} .pane.on{display:block}
 .chk{display:grid;grid-template-columns:22px 1fr;gap:2px 8px;padding:5px 0;border-bottom:1px solid var(--line);align-items:start} .chk:last-child{border:0}
 .mk{font-weight:800;text-align:center} .mk.y{color:var(--gain)} .mk.n{color:var(--loss)} .mk.u{color:var(--muted)}
@@ -94,6 +99,41 @@ details.tc{border:1px solid var(--line);border-radius:10px;margin:8px 0;padding:
 #oread{font-size:13px;min-height:20px;margin:6px 0;font-variant-numeric:tabular-nums}
 #otbl{max-height:260px;overflow:auto;margin-top:6px}
 #otbl table{font-size:12.5px}
+/* standing of the book */
+.band{background:var(--band);color:var(--band-text);border-radius:10px;padding:22px 22px 18px;margin-bottom:14px}
+.band .sub{color:var(--band-muted)}
+.stand{display:grid;grid-template-columns:auto 1fr;gap:8px 32px;align-items:end}
+.total{font:600 56px/1 var(--num);letter-spacing:-.01em;white-space:nowrap}
+.verdict{font-size:19px;font-weight:500;line-height:1.35;max-width:40ch;justify-self:end;text-align:right;text-wrap:balance}
+.tape{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;margin:22px 0 6px}
+.tape .c{display:grid;grid-template-rows:56px 56px auto;justify-items:stretch;min-width:0;cursor:pointer}
+.tape .up,.tape .dn{position:relative;background:var(--band-line)}
+.tape .up{border-radius:3px 3px 0 0}.tape .dn{border-radius:0 0 3px 3px}
+.tape .up b,.tape .dn b{position:absolute;left:0;right:0;border-radius:inherit}
+.tape .up b{bottom:0;background:var(--band-gain)}.tape .dn b{top:0;background:var(--band-loss)}
+.tape .c span{font-size:11.5px;color:var(--band-muted);text-align:center;margin-top:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tapekey{display:flex;justify-content:space-between;gap:12px;color:var(--band-muted);font-size:12.5px}
+.ruler{margin-top:18px;border-top:1px solid var(--band-line);padding-top:14px}
+.track{position:relative;height:10px;border-radius:5px;background:var(--band-line);margin:30px 0 28px}
+.track .range{position:absolute;top:0;bottom:0;left:0;background:#7f97bd;border-radius:5px;opacity:.65}
+.track .mark{position:absolute;top:-6px;width:3px;height:22px;margin-left:-1.5px;background:#fff;border-radius:2px}
+.track .tick{position:absolute;top:-3px;width:2px;height:16px;margin-left:-1px;background:var(--band-warn);border-radius:1px}
+.track .tick.hard{background:var(--band-loss)}
+.track span{position:absolute;font-size:12px;color:var(--band-muted);white-space:nowrap;transform:translateX(-50%)}
+.track .hi{top:-24px}.track .lo{top:18px}
+.figures{display:grid;grid-template-columns:repeat(5,1fr);background:var(--card);border:1px solid var(--line);border-radius:6px;margin-bottom:14px}
+.figures>div{padding:12px 16px;border-left:1px solid var(--line);min-width:0}
+.figures>div:first-child{border-left:0}
+.figures .l{color:var(--muted);font-size:13px}.figures .v{font:600 24px/1.25 var(--num)}.figures .d{font-size:12.5px;color:var(--muted)}
+.wbar{display:block;height:4px;border-radius:2px;background:var(--neutral);margin-top:4px;min-width:56px}.wbar i{display:block;height:100%;border-radius:2px;background:var(--accent)}
+.sec{margin-bottom:14px}
+@media(max-width:860px){.stand{grid-template-columns:1fr}.verdict{justify-self:start;text-align:left;font-size:17px}}
+@media(max-width:640px){
+  .figures{grid-template-columns:1fr 1fr}.figures>div{border-left:0;border-top:1px solid var(--line)}
+  .figures>div:nth-child(-n+2){border-top:0}.figures>div:nth-child(even){border-left:1px solid var(--line)}
+  .figures>div:last-child:nth-child(odd){grid-column:1/-1}
+  .track .far{display:none}.total{font-size:46px}.band{padding:18px 16px}.tape .c{grid-template-rows:44px 44px auto}.tape .c span{font-size:10px}
+}
 </style>
 </head>
 <body>
@@ -133,11 +173,43 @@ function sample(series, mode) {
   return out;
 }
 
+function bandHtml(d) {
+  const m = d.meta, k = d.kpi, lv = d.levels, cur = lv.current, since = k.since_start;
+  const val = d.series.at(-1).value, hs = [...d.holdings].sort((a, b) => b.total_pct - a.total_pct);
+  const verdict = m.stopped ? "Stopped. No buying, and the money is in the liquid fund." :
+    `${Math.abs(since.pct) < 0.005 ? "Flat" : since.pct > 0 ? "Up " + since.pct.toFixed(2) + "%" : "Down " + Math.abs(since.pct).toFixed(2) + "%"} since the ${inr(m.account)} start. ` +
+    `${m.gate_on ? "The market gate is on" : "The market gate is off, so no new buys"}${cur ? `, and the ${esc(cur)} level has been reached.` : ", and no fall level has been reached."}`;
+  const top = Math.max(1, ...hs.map(h => Math.abs(h.total_pct)));
+  const tape = hs.length ? hs.map(h => { const hgt = Math.min(100, Math.abs(h.total_pct) / top * 100).toFixed(1);
+    return `<div class="c" data-sym="${esc(h.symbol)}" title="${esc(h.symbol)} ${pct(h.total_pct)} since buy">
+      <div class="up">${h.total_pct > 0 ? `<b style="height:${hgt}%"></b>` : ""}</div><div class="dn">${h.total_pct < 0 ? `<b style="height:${hgt}%"></b>` : ""}</div><span>${esc(h.symbol)}</span></div>`; }).join("") : "";
+  const best = hs[0], worst = hs.at(-1);
+  // ruler: 0 to the hard stop; ticks at each written level; marks for today and the deepest point so far
+  const cfg = lv.config || [], end = Math.abs(Math.min(...cfg.map(c => c.level), -40));
+  const pos = v => Math.min(100, Math.abs(v) / end * 100).toFixed(2);
+  let peak = 0, deep = 0; for (const r of d.series) { peak = Math.max(peak, r.value); deep = Math.min(deep, (r.value / peak - 1) * 100); }
+  const tested = -23.08;
+  const ticks = cfg.map(c => `<i class="tick ${c.name === "STOP-RETIRE" ? "hard" : ""}" style="left:${pos(c.level)}%"></i><span class="lo ${c.level <= -35 ? "far" : ""}" style="left:${Math.min(96, +pos(c.level))}%">${c.level}%</span>`).join("");
+  return `<div class="band">
+    <div class="stand"><div><div class="sub">Paper value since ${esc(m.started)}</div><div class="total">${inr(val)}</div></div>
+      <div class="verdict">${verdict}</div></div>
+    ${tape ? `<div class="tape">${tape}</div>
+    <div class="tapekey"><span>${hs.length} stocks, change since bought. Up is a gain, down is a loss.</span>
+      <span>Best ${esc(best.symbol)} ${pct(best.total_pct)}, weakest ${esc(worst.symbol)} ${pct(worst.total_pct)}</span></div>` : `<div class="tapekey" style="margin-top:16px"><span>No stocks held: the money is in the liquid fund.</span></div>`}
+    <div class="ruler"><div class="sub">How far the book is below its peak. The shaded part is the worst fall in the backtest (${tested}%); marks are your written levels.</div>
+      <div class="track"><div class="range" style="width:${pos(tested)}%"></div>${ticks}
+        <i class="mark" style="left:${pos(d.levels.drawdown_pct)}%"></i><span class="hi" style="left:${Math.max(6, +pos(d.levels.drawdown_pct))}%">Now ${pct(d.levels.drawdown_pct)}</span>
+        ${deep < d.levels.drawdown_pct - 0.005 ? `<span class="hi far" style="left:${Math.max(18, +pos(deep))}%">Deepest ${pct(deep)}</span>` : ""}</div></div>
+  </div>
+  <div class="figures">
+    ${[["Today", k.day], ["This week", k.week], ["This month", k.month], ["Since start", k.since_start]].map(([l, o]) => `<div class="kpi"><div class="l">${l}</div><div class="v ${sgn(o.abs)}">${money(o.abs)}</div><div class="d ${sgn(o.pct)}">${pct(o.pct)}</div></div>`).join("")}
+    <div class="kpi"><div class="l">Cash and stocks</div><div class="v">${inr(m.cash)}</div><div class="d">${m.n_holdings} stocks held</div></div>
+  </div>`;
+}
+
 function render() {
   const d = DATA, m = d.meta, k = d.kpi;
   const lvl = d.levels.current;
-  const kp = (label, o, big) => `<div class="card kpi"><div class="l">${label}</div><div class="v ${big ? "" : sgn(o.abs)}">${big ? inr(o.abs, 0) : money(o.abs)}</div>
-    <div class="d ${sgn(o.pct)}">${pct(o.pct)}</div></div>`;
   $("#app").innerHTML = `
   <header>
     <div><h1>Momentum paper portfolio</h1>
@@ -150,18 +222,13 @@ function render() {
     </div>
   </header>
   ${m.stopped ? '<div class="banner">STOP level crossed: no buy orders are being made and the money is in the liquid fund. Restart only under the restart rule: gate ON and your written review. After the -40% hard stop, wait at least 6 months.</div>' : ""}
-  <div class="kpis">
-    <div class="card kpi"><div class="l">Paper value</div><div class="v">${inr(d.series.at(-1).value, 0)}</div><div class="d muted">cash ${inr(m.cash, 0)} · ${m.n_holdings} stocks</div></div>
-    ${kp("Today", k.day)}${kp("This week", k.week)}${kp("This month", k.month)}${kp("Since start", k.since_start)}
-    <div class="card kpi"><div class="l">Below peak</div><div class="v ${sgn(d.levels.drawdown_pct)}">${pct(d.levels.drawdown_pct)}</div><div class="d muted">peak ${inr(Math.max(...d.series.map(r => r.value)), 0)}</div></div>
-  </div>
-
   <nav class="tabs" id="tabs">
     <button data-tab="overview">Overview</button><button data-tab="holdings">Holdings</button><button data-tab="trades">Trades</button><button data-tab="checks">Checks</button>
     <button data-tab="charts">Charts</button><button data-tab="risk">Risk &amp; maths</button><button data-tab="ranks">Ranks &amp; signals</button><button data-tab="data">Data</button>
   </nav>
 
   <section class="pane" data-pane="overview">
+  ${bandHtml(d)}
   <div class="grid2">
     <div class="card"><h2>Portfolio value
       <span class="seg" id="viewseg"><button data-v="D">Daily</button><button data-v="W">Weekly</button><button data-v="M">Monthly</button></span></h2>
@@ -184,6 +251,7 @@ function render() {
   </section>
 
   <section class="pane" data-pane="holdings">
+  <div class="figures" id="holdFig"></div>
   <div class="card sec"><h2>Holdings <span class="muted" style="font-weight:400">tap a row for why it was bought</span></h2>
     <div class="tblwrap"><table id="tHold"></table></div></div>
   <div id="x-exit"></div>
@@ -322,9 +390,20 @@ function drawMap() {
 }
 
 function drawHold() {
-  const hs = DATA.holdings, cell = (p, a) => `<td class="${sgn(a)}">${money(a)}<br><small>${pct(p)}</small></td>`;
+  const hs = DATA.holdings;
+  { const inv = hs.reduce((a, h) => a + h.value, 0), cost = hs.reduce((a, h) => a + h.value - h.total_pnl, 0), pnl = hs.reduce((a, h) => a + h.total_pnl, 0);
+    const big = [...hs].sort((a, b) => b.weight - a.weight)[0], sec = {}; hs.forEach(h => sec[h.sector] = (sec[h.sector] || 0) + 1);
+    const topSec = Object.entries(sec).sort((a, b) => b[1] - a[1])[0];
+    $("#holdFig").innerHTML = hs.length ? `
+      <div class="kpi"><div class="l">In stocks</div><div class="v">${inr(inv)}</div><div class="d">${(inv / (inv + DATA.meta.cash) * 100).toFixed(1)}% of the book</div></div>
+      <div class="kpi"><div class="l">Cash</div><div class="v">${inr(DATA.meta.cash)}</div><div class="d">liquid fund</div></div>
+      <div class="kpi"><div class="l">Gain since bought</div><div class="v ${sgn(pnl)}">${money(pnl)}</div><div class="d ${sgn(pnl)}">${pct(cost ? pnl / cost * 100 : 0)}</div></div>
+      <div class="kpi"><div class="l">Largest position</div><div class="v">${esc(big.symbol)}</div><div class="d">${big.weight.toFixed(1)}% of the book</div></div>
+      <div class="kpi"><div class="l">Busiest sector</div><div class="v">${esc(topSec[0])}</div><div class="d">${topSec[1]} of 3 allowed</div></div>` : "";
+    $("#holdFig").style.display = hs.length ? "" : "none"; }
+  const cell = (p, a) => `<td class="${sgn(a)}">${money(a)}<br><small>${pct(p)}</small></td>`;
   $("#tHold").innerHTML = `<thead><tr><th>Stock</th><th>Qty</th><th>Avg cost</th><th>Last</th><th>Value</th><th>Weight</th><th>Today</th><th>Week</th><th>Month</th><th>Since buy</th></tr></thead><tbody>` +
-    (hs.length ? hs.map((h, i) => `<tr class="click" data-i="${i}"><td><b class="symlink" data-sym="${esc(h.symbol)}" title="Click for daily OHLC">${esc(h.symbol)}</b><br><small class="muted">${esc(h.sector)}</small></td><td>${h.qty}</td><td>${inr(h.avg_cost, 2)}</td><td>${inr(h.last, 2)}</td><td>${inr(h.value)}</td><td>${h.weight.toFixed(1)}%</td>
+    (hs.length ? hs.map((h, i) => `<tr class="click" data-i="${i}"><td><b class="symlink" data-sym="${esc(h.symbol)}" title="Click for daily OHLC">${esc(h.symbol)}</b><br><small class="muted">${esc(h.sector)}</small></td><td>${h.qty}</td><td>${inr(h.avg_cost, 2)}</td><td>${inr(h.last, 2)}</td><td>${inr(h.value)}</td><td>${h.weight.toFixed(1)}%<span class="wbar"><i style="width:${Math.min(100, h.weight / 15 * 100).toFixed(0)}%"></i></span></td>
       ${cell(h.day_pct, h.day_pnl)}${cell(h.week_pct, h.week_pnl)}${cell(h.month_pct, h.month_pnl)}${cell(h.total_pct, h.total_pnl)}</tr>
       <tr class="why" id="why${i}" hidden><td colspan="10"><b>Why bought (${esc(h.first_buy)}):</b> ${esc(h.reason) || "–"}</td></tr>`).join("") : `<tr><td colspan="10" class="muted">No holdings: all money is in the liquid fund.</td></tr>`) + "</tbody>";
   $("#tHold").querySelectorAll("tr.click").forEach(r => r.onclick = () => { const w = $("#why" + r.dataset.i); w.hidden = !w.hidden; });
@@ -534,6 +613,7 @@ function initTabs() {
     setTimeout(() => { drawMap(); Object.values(charts).forEach(c => c && c.resize && c.resize()); }, 30); };
   document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => show(b.dataset.tab));
   show(t);
+  window.onhashchange = () => { const n = location.hash.slice(1); if (n && document.querySelector(`[data-pane="${n}"]`)) show(n); };
 }
 const okMark = c => c.ok === true ? '<span class="mk y">✓</span>' : c.ok === false ? '<span class="mk n">✗</span>' : '<span class="mk u">–</span>';
 function exitWatchCard(E) {
