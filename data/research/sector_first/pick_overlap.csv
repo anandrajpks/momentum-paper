@@ -1,0 +1,5 @@
+,overlap,picks,sectors
+"C Sector-first: top 5 sectors, 2 each",0.71,9.69,4.85
+"D Sector-first: top 4 sectors, 3 each",0.76,9.74,3.91
+"E Sector-first: top 6 sectors, 2 each",0.76,9.69,5.69
+"F Sector-first: top 5, 2 each, median score",0.58,9.69,4.85
