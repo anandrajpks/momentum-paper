@@ -38,7 +38,10 @@ jobs:
         if: ${{ (inputs.mode || 'run') == 'run' }}
         run: |
           D=$(TZ=Asia/Kolkata date +%u); H=$(TZ=Asia/Kolkata date +%H)
-          if [ "$D" -le 5 ] && [ "$H" -lt 18 ]; then
+          # GitHub can hold a scheduled run for hours, so a run meant for the evening may start after midnight.
+          # Overnight (00:00-08:59 IST) the last day in the data is already final, so that is safe to record.
+          # Only block while the market is open or just closed: 09:00-17:59 IST on weekdays.
+          if [ "$D" -le 5 ] && [ "$((10#$H))" -ge 9 ] && [ "$((10#$H))" -lt 18 ]; then
             echo "It is $(TZ=Asia/Kolkata date '+%a %H:%M') in India. Today's prices are not final until 6 pm IST."
             echo "Recording them now would store half-day prices in the cache. Run again after 6 pm IST (or use mode report)."
             exit 1
