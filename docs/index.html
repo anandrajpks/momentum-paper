@@ -203,7 +203,7 @@ function bandHtml(d) {
   </div>
   <div class="figures">
     ${[["Today", k.day], ["This week", k.week], ["This month", k.month], ["Since start", k.since_start]].map(([l, o]) => `<div class="kpi"><div class="l">${l}</div><div class="v ${sgn(o.abs)}">${money(o.abs)}</div><div class="d ${sgn(o.pct)}">${pct(o.pct)}</div></div>`).join("")}
-    <div class="kpi"><div class="l">Cash and stocks</div><div class="v">${inr(m.cash)}</div><div class="d">${m.n_holdings} stocks held</div></div>
+    <div class="kpi"><div class="l">Cash</div><div class="v">${inr(m.cash)}</div><div class="d">liquid fund, ${m.n_holdings} stocks held</div></div>
   </div>`;
 }
 
