@@ -18,3 +18,4 @@ date,run_id,type,symbol,side,qty,ref_price,fill_price,gross,charges,stt,exch,seb
 2026-12-15,20261215-131842,INTEREST,,,0.0,,,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,,,,,0.05,293.2,,,,"liquid fund accrual, after slab tax"
 2026-12-16,20261216-171013,INTEREST,,,0.0,,,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,,,,,0.05,293.25,,,,"liquid fund accrual, after slab tax"
 2026-12-17,20261217-164342,INTEREST,,,0.0,,,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,,,,,0.05,293.3,,,,"liquid fund accrual, after slab tax"
+2026-12-18,20261218-142259,INTEREST,,,0.0,,,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,,,,,0.05,293.35,,,,"liquid fund accrual, after slab tax"
